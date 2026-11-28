@@ -37,14 +37,6 @@ export default async function () {
   const api = globalThis.shopify;
   if (!api || typeof document === "undefined") return;
   const shop = (api.shop && (val(api.shop.myshopifyDomain) || api.shop.myshopifyDomain)) || "";
-  // The store's checkout text (English and Spanish) leaves Shopify's own "First payment ..., then ..." blank
-  // (so it no longer repeats under each product), so this block shows it once, right under "Recurring subtotal".
-  try {
-    const text = await recurringText(api, isSpanish(api));
-    if (text) document.body.appendChild(el("s-box", { "padding-block-end": "base" }, [el("s-text", { type: "strong" }, text)]));
-  } catch (err) {
-    console.error("[Trust Badges] recurring line", err);
-  }
   try {
     const res = await fetch(`${backendFor(shop)}/api/trust?shop=${encodeURIComponent(shop)}`);
     if (!res.ok) return;
@@ -71,47 +63,6 @@ const ES = {
 
 // "First payment $20.00, then $39.99 every 28 days" for the subscription lines in the cart.
 // First payment = what the lines cost today; renewal price and interval come from the selling plan (Storefront API).
-async function recurringText(api, es) {
-  const lines = (val(api.lines) || []).filter((l) => l && l.merchandise && l.merchandise.sellingPlan);
-  if (!lines.length || typeof api.query !== "function") return "";
-  const q = `query Z($ids: [ID!]!) { nodes(ids: $ids) { ... on ProductVariant { id
-    sellingPlanAllocations(first: 25) { nodes { sellingPlan { id name
-      billingPolicy { ... on SellingPlanRecurringBillingPolicy { interval intervalCount } } }
-      priceAdjustments { price { amount currencyCode } } } } } } }`;
-  const res = await api.query(q, { variables: { ids: [...new Set(lines.map((l) => l.merchandise.id))] } });
-  const byId = {};
-  for (const n of (res && res.data && res.data.nodes) || []) if (n && n.id) byId[n.id] = n;
-  let first = 0, renew = 0, cur = "USD", every = "";
-  for (const l of lines) {
-    const amt = l.cost && l.cost.totalAmount;
-    first += Number((amt && amt.amount) || 0);
-    if (amt && amt.currencyCode) cur = amt.currencyCode;
-    const planId = l.merchandise.sellingPlan.id;
-    const alloc = ((byId[l.merchandise.id] || {}).sellingPlanAllocations || { nodes: [] }).nodes.find((a) => a.sellingPlan && a.sellingPlan.id === planId);
-    if (!alloc) return "";
-    const adj = alloc.priceAdjustments || [];
-    const last = adj[adj.length - 1];
-    if (!last) return "";
-    renew += Number(last.price.amount) * (l.quantity || 1);
-    const bp = alloc.sellingPlan.billingPolicy || {};
-    const unit = String(bp.interval || "").toLowerCase();
-    const n = Number(bp.intervalCount || 0);
-    const days = (String(alloc.sellingPlan.name || "").match(/(\d+)\s*day/i) || [])[1];
-    let label = unit && n ? (n === 1 ? unit : `${n} ${unit}s`) : days ? `${days} days` : "";
-    // Client wording: 4-weekly plans read as "1 month" (billing itself stays every 28 days)
-    if (label === "28 days" || label === "4 weeks" || label === "month") label = "1 month";
-    if (!label || (every && every !== label)) return ""; // unknown or mixed intervals
-    every = label;
-  }
-  const fmt = (v) => new Intl.NumberFormat("en-US", { style: "currency", currency: cur }).format(v);
-  if (es) {
-    const ES_EVERY = { "1 month": "1 mes", month: "mes", week: "semana", day: "día", year: "año" };
-    const esEvery = ES_EVERY[every] || every.replace(/(\d+) days/, "$1 días").replace(/(\d+) weeks/, "$1 semanas").replace(/(\d+) months/, "$1 meses");
-    return `Primer pago ${fmt(first)}, luego ${fmt(renew)} cada ${esEvery}`;
-  }
-  return `First payment ${fmt(first)}, then ${fmt(renew)} every ${every}`;
-}
-
 function isSpanish(api) {
   try {
     const lang = val(api.localization && api.localization.language);

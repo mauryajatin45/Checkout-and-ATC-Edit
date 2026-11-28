@@ -1,0 +1,16 @@
+api_version = "2026-07"
+
+[[extensions]]
+name = "Recurring Price Line"
+handle = "checkout-recurring"
+uid = "b2161436-c732-a52f-5367-8b69f15ee9bd6914135a"
+type = "ui_extension"
+
+[extensions.capabilities]
+# Storefront API: renewal price + interval of the cart's selling plans
+api_access = true
+
+# Inside the order summary, right after the discount field (above Subtotal / Total) - before the pay button on mobile too
+[[extensions.targeting]]
+target = "purchase.checkout.reductions.render-after"
+module = "./src/index.js"
