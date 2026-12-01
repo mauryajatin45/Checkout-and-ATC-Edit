@@ -59,6 +59,10 @@ export const FREE_BAG_EARNERS = new Map([
   ["67553827062001", { bag: 2, pdf: 1, tin: 1 }], // Buy 3 Get 2 Free
   ["67591397114097", { bag: 1, pdf: 1, tin: 0 }], // ES: Compra 2 y llévate 1 (2 Bolsas)
   ["67591397146865", { bag: 2, pdf: 1, tin: 1 }], // ES: Compra 3 y llévate 2 (3 Bolsas)
+  // Adult zeolite PDP (zeolite-detox-gummies-for-adults + Spanish twin): Family tier on subscription = 1 free Travel Tin.
+  // Only the subscription variants earn it; the one-time Family variants (67783850688753 / 67783850819825) do not.
+  ["67783845937393", { bag: 0, pdf: 0, tin: 1 }], // EN: Family (2 Adults + 1 Kids)
+  ["67783846232305", { bag: 0, pdf: 0, tin: 1 }], // ES: Familia (2 Adultos + 1 Niño)
 ]);
 
 // HMAC key of the backend's thank-you signature (app/lib/addonSignature.server.ts), as its precomputed ipad/opad
