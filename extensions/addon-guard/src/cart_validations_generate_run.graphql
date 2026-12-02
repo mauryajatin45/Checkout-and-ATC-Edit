@@ -21,6 +21,11 @@ query CartValidationsGenerateRunInput {
     }
     lines {
       quantity
+      sellingPlanAllocation {
+        sellingPlan {
+          id
+        }
+      }
       cost {
         totalAmount {
           amount

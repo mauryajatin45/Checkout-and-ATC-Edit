@@ -34,6 +34,11 @@
               "product": {
                 "handle": "zeolite-detox-gummies-for-adults"
               }
+            },
+            "sellingPlanAllocation": {
+              "sellingPlan": {
+                "id": "gid://shopify/SellingPlan/5922652401"
+              }
             }
           },
           {
@@ -50,7 +55,8 @@
               "product": {
                 "handle": "zoyava-travel-tin-free-gift"
               }
-            }
+            },
+            "sellingPlanAllocation": null
           }
         ]
       }

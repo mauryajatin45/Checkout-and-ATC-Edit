@@ -34,7 +34,8 @@
               "product": {
                 "handle": "zeolite-detox-gummies-for-adults"
               }
-            }
+            },
+            "sellingPlanAllocation": null
           },
           {
             "quantity": 1,
@@ -50,7 +51,8 @@
               "product": {
                 "handle": "zoyava-travel-tin-free-gift"
               }
-            }
+            },
+            "sellingPlanAllocation": null
           }
         ]
       }
@@ -61,7 +63,7 @@
           "validationAdd": {
             "errors": [
               {
-                "message": "Free gifts only come with the Buy 2 Get 1 or Buy 3 Get 2 bundles. Please choose a bundle or remove the extra free item.",
+                "message": "The free Travel Tin only comes with the Buy 3 Get 2 bundle or the adult Family pack on Subscribe & Save. Please choose that pack or remove the free item.",
                 "target": "$.cart"
               }
             ]

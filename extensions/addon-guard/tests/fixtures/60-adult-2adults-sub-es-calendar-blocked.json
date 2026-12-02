@@ -1,0 +1,96 @@
+{
+  "payload": {
+    "export": "cart-validations-generate-run",
+    "target": "cart.validations.generate.run",
+    "input": {
+      "buyerJourney": {
+        "step": "CHECKOUT_COMPLETION"
+      },
+      "localization": {
+        "language": {
+          "isoCode": "ES"
+        }
+      },
+      "shop": {
+        "localTime": {
+          "date": "2026-11-14"
+        }
+      },
+      "cart": {
+        "fromOrder": null,
+        "tySig": null,
+        "lines": [
+          {
+            "quantity": 1,
+            "sellingPlanAllocation": {
+              "sellingPlan": {
+                "id": "gid://shopify/SellingPlan/5922652401"
+              }
+            },
+            "cost": {
+              "totalAmount": {
+                "amount": "44.99"
+              }
+            },
+            "merchandise": {
+              "__typename": "ProductVariant",
+              "id": "gid://shopify/ProductVariant/67783846199537",
+              "requiresShipping": true,
+              "product": {
+                "handle": "gomitas-desintoxicantes-de-zeolita-para-adultos"
+              }
+            }
+          },
+          {
+            "quantity": 1,
+            "sellingPlanAllocation": null,
+            "cost": {
+              "totalAmount": {
+                "amount": "0.0"
+              }
+            },
+            "merchandise": {
+              "__typename": "ProductVariant",
+              "id": "gid://shopify/ProductVariant/67791047819505",
+              "requiresShipping": false,
+              "product": {
+                "handle": "daily-reset-guide-free-gift"
+              }
+            }
+          },
+          {
+            "quantity": 1,
+            "sellingPlanAllocation": null,
+            "cost": {
+              "totalAmount": {
+                "amount": "0.0"
+              }
+            },
+            "merchandise": {
+              "__typename": "ProductVariant",
+              "id": "gid://shopify/ProductVariant/67791047917809",
+              "requiresShipping": false,
+              "product": {
+                "handle": "family-streak-calendar-free-gift"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "output": {
+      "operations": [
+        {
+          "validationAdd": {
+            "errors": [
+              {
+                "message": "Los regalos gratis de adultos solo se incluyen con 2 Adultos o Familia en Suscríbete y Ahorra (uno de cada uno por pedido). Elige ese paquete o elimina el regalo.",
+                "target": "$.cart"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

@@ -34,7 +34,8 @@
               "product": {
                 "handle": "some-free-gift"
               }
-            }
+            },
+            "sellingPlanAllocation": null
           },
           {
             "quantity": 1,
@@ -50,7 +51,8 @@
               "product": {
                 "handle": "zoyava-travel-tin"
               }
-            }
+            },
+            "sellingPlanAllocation": null
           }
         ]
       }
