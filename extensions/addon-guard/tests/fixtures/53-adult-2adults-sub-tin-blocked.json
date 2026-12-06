@@ -1,0 +1,96 @@
+{
+  "payload": {
+    "export": "cart-validations-generate-run",
+    "target": "cart.validations.generate.run",
+    "input": {
+      "buyerJourney": {
+        "step": "CHECKOUT_COMPLETION"
+      },
+      "localization": {
+        "language": {
+          "isoCode": "EN"
+        }
+      },
+      "shop": {
+        "localTime": {
+          "date": "2026-11-14"
+        }
+      },
+      "cart": {
+        "fromOrder": null,
+        "tySig": null,
+        "lines": [
+          {
+            "quantity": 1,
+            "sellingPlanAllocation": {
+              "sellingPlan": {
+                "id": "gid://shopify/SellingPlan/5922652401"
+              }
+            },
+            "cost": {
+              "totalAmount": {
+                "amount": "44.99"
+              }
+            },
+            "merchandise": {
+              "__typename": "ProductVariant",
+              "id": "gid://shopify/ProductVariant/67783845904625",
+              "requiresShipping": true,
+              "product": {
+                "handle": "zeolite-detox-gummies-for-adults"
+              }
+            }
+          },
+          {
+            "quantity": 1,
+            "sellingPlanAllocation": null,
+            "cost": {
+              "totalAmount": {
+                "amount": "0.0"
+              }
+            },
+            "merchandise": {
+              "__typename": "ProductVariant",
+              "id": "gid://shopify/ProductVariant/67791047819505",
+              "requiresShipping": false,
+              "product": {
+                "handle": "daily-reset-guide-free-gift"
+              }
+            }
+          },
+          {
+            "quantity": 1,
+            "sellingPlanAllocation": null,
+            "cost": {
+              "totalAmount": {
+                "amount": "0.0"
+              }
+            },
+            "merchandise": {
+              "__typename": "ProductVariant",
+              "id": "gid://shopify/ProductVariant/67555314794737",
+              "requiresShipping": true,
+              "product": {
+                "handle": "zoyava-travel-tin-free-gift"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "output": {
+      "operations": [
+        {
+          "validationAdd": {
+            "errors": [
+              {
+                "message": "The free Travel Tin only comes with the Buy 3 Get 2 bundle or the adult Family pack on Subscribe & Save. Please choose that pack or remove the free item.",
+                "target": "$.cart"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

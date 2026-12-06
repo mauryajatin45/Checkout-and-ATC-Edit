@@ -42,10 +42,43 @@ export default async function () {
     if (!res.ok) return;
     const data = await res.json();
     if (!data || !data.enabled || !Array.isArray(data.items) || !data.items.length) return;
-    document.body.appendChild(render(data));
+    document.body.appendChild(render(isSpanish(api) ? toSpanish(data) : data));
   } catch (err) {
     console.error("[Trust Badges]", err);
   }
+}
+
+// Spanish checkouts (es / es-US): use the item's own Spanish fields when the app provides them,
+// otherwise translate the current badge copy; anything unknown stays as configured.
+const ES = {
+  "4.9 stars from 100,000+ reviews": "4.9 estrellas en más de 100,000 reseñas",
+  "1 Million+ Members and more than 2 Billion Gummies sold!": "¡Más de 1 millón de miembros y más de 2 mil millones de gomitas vendidas!",
+  "Clinically and 3rd Party Tested": "Probado clínicamente y por terceros",
+  "Every lot of our products undergoes rigorous testing to ensure quality and purity.":
+    "Cada lote de nuestros productos pasa por pruebas rigurosas para garantizar su calidad y pureza.",
+  "Swap or Cancel Anytime": "Cambia o cancela cuando quieras",
+  "Zero Commitments. Zero Worries. Modify your subscription at any time.":
+    "Cero compromisos. Cero preocupaciones. Modifica tu suscripción en cualquier momento.",
+};
+
+// "First payment $20.00, then $39.99 every 28 days" for the subscription lines in the cart.
+// First payment = what the lines cost today; renewal price and interval come from the selling plan (Storefront API).
+function isSpanish(api) {
+  try {
+    const lang = val(api.localization && api.localization.language);
+    return String((lang && lang.isoCode) || "").toLowerCase().startsWith("es");
+  } catch (e) {
+    return false;
+  }
+}
+
+function toSpanish(data) {
+  const tr = (s) => (s && ES[String(s).trim()]) || s;
+  return {
+    ...data,
+    title: data.titleEs || tr(data.title),
+    items: data.items.map((it) => ({ ...it, title: it.titleEs || tr(it.title), description: it.descriptionEs || tr(it.description) })),
+  };
 }
 
 function render(data) {

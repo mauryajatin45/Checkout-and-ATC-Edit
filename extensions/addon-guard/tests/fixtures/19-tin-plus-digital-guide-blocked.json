@@ -34,7 +34,8 @@
               "product": {
                 "handle": "the-everyday-calm-guide-practical-tools-for-parents"
               }
-            }
+            },
+            "sellingPlanAllocation": null
           },
           {
             "quantity": 1,
@@ -50,7 +51,8 @@
               "product": {
                 "handle": "zoyava-travel-tin"
               }
-            }
+            },
+            "sellingPlanAllocation": null
           }
         ]
       }

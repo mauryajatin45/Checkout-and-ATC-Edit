@@ -34,7 +34,8 @@
               "product": {
                 "handle": "zeolite-kids-detox-gummies-bogo"
               }
-            }
+            },
+            "sellingPlanAllocation": null
           },
           {
             "quantity": 1,
@@ -50,7 +51,8 @@
               "product": {
                 "handle": "zoyava-travel-tin-free-gift"
               }
-            }
+            },
+            "sellingPlanAllocation": null
           }
         ]
       }

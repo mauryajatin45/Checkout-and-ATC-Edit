@@ -1,0 +1,109 @@
+{
+  "payload": {
+    "export": "cart-validations-generate-run",
+    "target": "cart.validations.generate.run",
+    "input": {
+      "buyerJourney": {
+        "step": "CHECKOUT_COMPLETION"
+      },
+      "localization": {
+        "language": {
+          "isoCode": "EN"
+        }
+      },
+      "shop": {
+        "localTime": {
+          "date": "2026-11-14"
+        }
+      },
+      "cart": {
+        "fromOrder": null,
+        "tySig": null,
+        "lines": [
+          {
+            "quantity": 1,
+            "sellingPlanAllocation": null,
+            "cost": {
+              "totalAmount": {
+                "amount": "149.97"
+              }
+            },
+            "merchandise": {
+              "__typename": "ProductVariant",
+              "id": "gid://shopify/ProductVariant/67783850688753",
+              "requiresShipping": true,
+              "product": {
+                "handle": "zeolite-detox-gummies-for-adults"
+              }
+            }
+          },
+          {
+            "quantity": 1,
+            "sellingPlanAllocation": null,
+            "cost": {
+              "totalAmount": {
+                "amount": "0.0"
+              }
+            },
+            "merchandise": {
+              "__typename": "ProductVariant",
+              "id": "gid://shopify/ProductVariant/67791047819505",
+              "requiresShipping": false,
+              "product": {
+                "handle": "daily-reset-guide-free-gift"
+              }
+            }
+          },
+          {
+            "quantity": 1,
+            "sellingPlanAllocation": null,
+            "cost": {
+              "totalAmount": {
+                "amount": "0.0"
+              }
+            },
+            "merchandise": {
+              "__typename": "ProductVariant",
+              "id": "gid://shopify/ProductVariant/67791047917809",
+              "requiresShipping": false,
+              "product": {
+                "handle": "family-streak-calendar-free-gift"
+              }
+            }
+          },
+          {
+            "quantity": 1,
+            "sellingPlanAllocation": null,
+            "cost": {
+              "totalAmount": {
+                "amount": "0.0"
+              }
+            },
+            "merchandise": {
+              "__typename": "ProductVariant",
+              "id": "gid://shopify/ProductVariant/67555314794737",
+              "requiresShipping": true,
+              "product": {
+                "handle": "zoyava-travel-tin-free-gift"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "output": {
+      "operations": [
+        {
+          "validationAdd": {
+            "errors": [
+              {
+                "message": "The free adult bonuses only come with 2 Adults or Family on Subscribe & Save (one of each per order). Please choose that pack or remove the free item.",
+                "target": "$.cart"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

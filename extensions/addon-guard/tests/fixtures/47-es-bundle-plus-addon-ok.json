@@ -34,7 +34,8 @@
               "product": {
                 "handle": "gomitas-desintoxicantes-de-zeolita-para-ninos-bogo"
               }
-            }
+            },
+            "sellingPlanAllocation": null
           },
           {
             "quantity": 1,
@@ -50,7 +51,8 @@
               "product": {
                 "handle": "gomitas-zeolita-ninos-bolsa-gratis-regalo"
               }
-            }
+            },
+            "sellingPlanAllocation": null
           },
           {
             "quantity": 1,
@@ -66,7 +68,8 @@
               "product": {
                 "handle": "zeolite-detox-gummies"
               }
-            }
+            },
+            "sellingPlanAllocation": null
           }
         ]
       }
