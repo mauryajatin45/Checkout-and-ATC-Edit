@@ -12,7 +12,7 @@ model Session {
   shop                String
   state               String
   isOnline            Boolean   @default(false)
-  scope               String?
+  scope               String?   @db.Text
   expires             DateTime?
   accessToken         String
   userId              BigInt?
