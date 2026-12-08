@@ -1,4 +1,10 @@
 import prisma from "../db.server";
+import { unauthenticated } from "../shopify.server";
+
+/** Lowercase and strip accents so "Niños" matches the slug "ninos". */
+function fold(s: string): string {
+  return (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
 
 export interface UpsellItemInput {
   id?: string;
@@ -236,8 +242,8 @@ const CACHE_TTL_MS = 1000 * 60 * 60; // 1 hour
 
 function slugMatchesTitle(slug: string, title: string): boolean {
   if (!slug || !title) return false;
-  const cleanSlug = slug.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  const cleanTitle = title.toLowerCase();
+  const cleanSlug = fold(slug).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  const cleanTitle = fold(title);
 
   // 1. Direct title slug substring match
   const titleSlug = cleanTitle.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
@@ -292,6 +298,31 @@ async function resolveProductHandles(
         token = sess.accessToken;
       }
     } catch (e) {}
+  }
+
+  // Preferred: the library's offline session, which refreshes expiring offline tokens. The token stored on
+  // Store is only updated when someone opens the app, so it goes stale (401) and product matching stops.
+  if (uncachedNumericIds.length > 0 && shopDomain) {
+    try {
+      const { admin } = await unauthenticated.admin(shopDomain);
+      const res = await admin.graphql(
+        `#graphql
+          query getProductHandles($ids: [ID!]!) { nodes(ids: $ids) { ... on Product { id handle title } } }`,
+        { variables: { ids: uncachedNumericIds.map((n) => `gid://shopify/Product/${n}`) } },
+      );
+      const body = (await res.json()) as any;
+      for (const node of body?.data?.nodes || []) {
+        if (!node || !node.id) continue;
+        const numId = String(node.id).replace(/^gid:\/\/shopify\/Product\//, "").trim();
+        const handle = (node.handle || "").toLowerCase().trim();
+        const title = node.title || "";
+        productInfoCache.set(numId, { handle, title, timestamp: Date.now() });
+        results.push({ id: node.id, numericId: numId, handle, title });
+        uncachedNumericIds.splice(uncachedNumericIds.indexOf(numId), 1);
+      }
+    } catch (e) {
+      console.warn("[getMatchingUpsell] offline session lookup failed, trying stored token:", e);
+    }
   }
 
   if (uncachedNumericIds.length > 0 && token && shopDomain) {
