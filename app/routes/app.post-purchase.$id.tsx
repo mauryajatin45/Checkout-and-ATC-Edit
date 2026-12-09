@@ -322,6 +322,12 @@ export default function PostPurchaseEditor() {
         guaranteeText: s.guaranteeText,
         acceptLabel: s.acceptLabel,
         declineLabel: s.declineLabel,
+        quantityPerKid: Number(s.quantityPerKid) || 0,
+        renewalSwitch: !!s.renewalSwitch,
+        renewalVariantId: s.renewalVariantId,
+        renewalUnitPrice: s.renewalUnitPrice,
+        renewalUnitsPerKid: Number(s.renewalUnitsPerKid) || 3,
+        renewalIntervalDays: Number(s.renewalIntervalDays) || 84,
       })),
     };
     const fd = new FormData();
@@ -725,6 +731,51 @@ function StepEditor(props: {
           helpText="E.g. “+2 bags for $36”: always adds this many, no picker."
         />
       </InlineGrid>
+      <Select
+        label="Quantity per kid"
+        value={String(s.quantityPerKid || 0)}
+        onChange={(v) => onChange({ quantityPerKid: Number(v) })}
+        options={["0", "1", "2", "3"].map((v) => ({ label: v === "0" ? "Off" : `${v} per kid in the order`, value: v }))}
+        helpText="Kids come from the order's pack (“2 Kids (2 Bags)” = 2 kids). E.g. 2 per kid: 1 kid = 2 bags … 5 kids = 10 bags. Overrides the quantity settings above."
+      />
+      <Checkbox
+        label="After accept, switch the buyer's new subscription to a bigger box (Recharge)"
+        helpText="E.g. 3-month box: 3 bags per kid every 84 days at the price below, first renewal 84 days after the order. Undone automatically if the upsell's charge is declined, it's refunded or the order is cancelled. The page shows these terms before the button."
+        checked={!!s.renewalSwitch}
+        onChange={(v) => onChange({ renewalSwitch: v })}
+      />
+      {s.renewalSwitch && (
+        <InlineGrid columns={4} gap="300">
+          <TextField
+            label="Subscription variant ID"
+            value={s.renewalVariantId || ""}
+            onChange={(v) => onChange({ renewalVariantId: v.trim() })}
+            helpText="The 1-bag variant the box is made of (number or gid)."
+            autoComplete="off"
+          />
+          <TextField
+            label="Price per unit"
+            prefix="$"
+            value={s.renewalUnitPrice || ""}
+            onChange={(v) => onChange({ renewalUnitPrice: v })}
+            autoComplete="off"
+          />
+          <TextField
+            label="Units per kid"
+            type="number"
+            value={String(s.renewalUnitsPerKid ?? 3)}
+            onChange={(v) => onChange({ renewalUnitsPerKid: Number(v) || 3 })}
+            autoComplete="off"
+          />
+          <TextField
+            label="Every (days)"
+            type="number"
+            value={String(s.renewalIntervalDays ?? 84)}
+            onChange={(v) => onChange({ renewalIntervalDays: Number(v) || 84 })}
+            autoComplete="off"
+          />
+        </InlineGrid>
+      )}
       <Checkbox
         label="Skip this offer if the order already contains this product"
         checked={!!s.skipIfInOrder}

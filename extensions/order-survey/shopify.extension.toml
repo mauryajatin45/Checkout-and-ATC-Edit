@@ -1,0 +1,18 @@
+api_version = "2026-07"
+
+[[extensions]]
+name = "Customer Survey"
+handle = "order-survey"
+type = "ui_extension"
+
+[extensions.capabilities]
+network_access = true
+api_access = true
+
+[[extensions.targeting]]
+target = "purchase.thank-you.block.render"
+module = "./src/index.js"
+
+[[extensions.targeting]]
+target = "customer-account.order-status.block.render"
+module = "./src/index.js"

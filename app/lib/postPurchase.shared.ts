@@ -43,6 +43,20 @@ export interface OfferInput {
   guaranteeText?: string | null;
   acceptLabel?: string | null;
   declineLabel?: string | null;
+  /** > 0: quantity = this many per kid in the order ("2 Kids (2 Bags)" = 2 kids), no picker. */
+  quantityPerKid?: number;
+  /** After accept: switch the new Recharge subscription to a bigger box (see SubSwitchRequest). */
+  renewalSwitch?: boolean;
+  renewalVariantId?: string | null;
+  renewalUnitPrice?: string | null;
+  renewalUnitsPerKid?: number;
+  renewalIntervalDays?: number;
+}
+
+/** Kids in an order line, from its variant title ("2 Kids (2 Bags)", "3 Niños (3 Bolsas)"). 0 = not a kids pack. */
+export function kidsInTitle(title: string | null | undefined): number {
+  const m = String(title || "").match(/^\s*(\d+)\s*(?:kids?|niñ[oa]s?|ninos?)\b/i);
+  return m ? Math.min(10, Math.max(0, Number(m[1]))) : 0;
 }
 
 export interface FunnelInput {

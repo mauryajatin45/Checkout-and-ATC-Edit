@@ -235,6 +235,16 @@ model PostPurchaseOffer {
   guaranteeText   String?             @db.Text
   acceptLabel     String?
   declineLabel    String?
+  // > 0: the quantity is this many per kid in the order (kids = the number in "2 Kids (2 Bags)"), no picker
+  quantityPerKid  Int                 @default(0)
+  // After the buyer accepts, switch their new Recharge subscription to a bigger, less frequent box:
+  // renewalUnitsPerKid x kids of renewalVariantId at renewalUnitPrice each, every renewalIntervalDays,
+  // next charge renewalIntervalDays after the order. Reverted if the upsell is declined, refunded or cancelled.
+  renewalSwitch       Boolean         @default(false)
+  renewalVariantId    String?
+  renewalUnitPrice    String?
+  renewalUnitsPerKid  Int             @default(3)
+  renewalIntervalDays Int             @default(84)
   events          PostPurchaseEvent[]
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @updatedAt
@@ -377,5 +387,175 @@ model NextBoxRequest {
 
   @@unique([referenceId, offerId])
   @@index([status, nextAttemptAt])
+  @@index([shop, createdAt])
+}
+
+// ─── A/B split tests ───────────────────────────────────────────────────────────
+// A visitor is put in one group per test on their first visit (sticky by a first-party cookie, same group on
+// every page of the test). The group goes to the cart as the `_zv_ab` attribute ("testKey:GROUP|..."), so the
+// order and the post-purchase page know it. "post_purchase" tests send each group to its own funnels; "pdp"
+// tests only tag the page (<html data-zv-ab-KEY="B">, window.zvAB) so the page can show that group's offer.
+
+model Experiment {
+  id             String              @id @default(cuid())
+  shop           String
+  // Short, stable id used in cookies and cart attributes, e.g. "pp-kids-3mo"
+  key            String
+  name           String
+  // "post_purchase" | "pdp"
+  type           String              @default("post_purchase")
+  // "draft" | "running" | "paused" | "ended"
+  status         String              @default("draft")
+  // JSON array of product handles the test runs on (visitors are assigned only on these pages)
+  pages          String              @db.Text
+  // % of visitors on those pages who enter the test (the rest see the normal page and aren't counted)
+  trafficPercent Int                 @default(100)
+  notes          String?             @db.Text
+  startedAt      DateTime?
+  endedAt        DateTime?
+  variants       ExperimentVariant[]
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  @@unique([shop, key])
+}
+
+model ExperimentVariant {
+  id           String     @id @default(cuid())
+  experimentId String
+  experiment   Experiment @relation(fields: [experimentId], references: [id], onDelete: Cascade)
+  // "A", "B", ...
+  key          String
+  name         String
+  // Share of the test's traffic (weights are relative: 50/50, 80/20 ...)
+  weight       Int        @default(50)
+  // post_purchase: JSON array of PostPurchaseFunnel ids this group gets (e.g. the EN and ES funnel)
+  funnelIds    String?    @db.Text
+  position     Int        @default(0)
+
+  @@index([experimentId])
+}
+
+// One row per visitor per test (first visit): the "visitors" of the report.
+model ExperimentVisitor {
+  id           String   @id @default(cuid())
+  experimentId String
+  visitorId    String
+  variant      String
+  page         String?
+  createdAt    DateTime @default(now())
+
+  @@unique([experimentId, visitorId])
+  @@index([experimentId, variant])
+}
+
+// A checkout that carried a test group, recorded by the checkout extension. Lets the post-purchase page find the
+// buyer's group (it only gets the checkout's reference id, line items and total, not the cart attributes).
+model ExperimentCheckout {
+  id         String   @id @default(cuid())
+  shop       String
+  token      String
+  ab         String
+  total      Float?
+  variantIds String?  @db.Text
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([shop, token])
+  @@index([shop, createdAt])
+}
+
+// An order placed by a visitor in a test (from the orders/create webhook): the "orders" of the report.
+model ExperimentOrder {
+  id           String   @id @default(cuid())
+  shop         String
+  orderId      String
+  orderName    String?
+  customerId   String?
+  experimentId String
+  variant      String
+  total        Float    @default(0)
+  currency     String?
+  cancelled    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  @@unique([orderId, experimentId])
+  @@index([experimentId, variant])
+  @@index([shop, customerId])
+}
+
+// Post-purchase "3-month box" acceptance: switch the buyer's new Recharge subscription (background job).
+model SubSwitchRequest {
+  id                     String    @id @default(cuid())
+  shop                   String
+  funnelId               String
+  offerId                String
+  referenceId            String
+  customerId             String?
+  orderId                String?
+  experimentKey          String?
+  variant                String?
+  // Quantity accepted on the page (bags) and the kids it was for
+  quantity               Int       @default(0)
+  kids                   Int       @default(0)
+  renewalVariantId       String
+  renewalUnitPrice       String
+  renewalUnitsPerKid     Int       @default(3)
+  renewalIntervalDays    Int       @default(84)
+  // "signed" | "pending" | "done" | "reverting" | "reverted" | "skipped" | "failed"
+  status                 String    @default("signed")
+  attempts               Int       @default(0)
+  nextAttemptAt          DateTime  @default(now())
+  rechargeCustomerId     String?
+  rechargeSubscriptionId String?
+  // JSON of the subscription before the switch (variant, quantity, price, interval, next charge), for revert
+  snapshot               String?   @db.Text
+  revertReason           String?
+  detail                 String?   @db.Text
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  @@unique([referenceId, offerId])
+  @@index([status, nextAttemptAt])
+  @@index([shop, customerId])
+}
+
+// ─── Customer survey (Thank you / Order status page) ─────────────────────────
+
+model Survey {
+  id                String   @id @default(cuid())
+  shop              String   @unique
+  enabled           Boolean  @default(false)
+  // Per language: JSON { en: {...}, es: {...} } of { title, intro, submitLabel, thanks }
+  copy              String?  @db.Text
+  // JSON array of SurveyQuestion (see lib/survey.shared.ts)
+  questions         String   @db.Text
+  discountEnabled   Boolean  @default(true)
+  discountPercent   Float    @default(5)
+  discountDays      Int      @default(60)
+  codePrefix        String   @default("THANKS")
+  // Optional Google Apps Script web app URL: every response is POSTed there as JSON (one row per response)
+  sheetsWebhookUrl  String?  @db.Text
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
+
+model SurveyResponse {
+  id           String   @id @default(cuid())
+  shop         String
+  orderId      String
+  orderName    String?
+  customerId   String?
+  email        String?
+  language     String?
+  // JSON { [questionId]: string | string[] }
+  answers      String   @db.Text
+  // Test groups of the order's visitor ("pp-kids-3mo:B"), when known
+  ab           String?
+  discountCode String?
+  sheetsStatus String?
+  createdAt    DateTime @default(now())
+
+  @@unique([shop, orderId])
   @@index([shop, createdAt])
 }

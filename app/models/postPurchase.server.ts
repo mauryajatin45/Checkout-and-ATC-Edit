@@ -13,6 +13,7 @@ import prisma from "../db.server";
 export { MAX_STEPS, parseJsonArray } from "../lib/postPurchase.shared";
 export type { ShowWhen, TriggerType, TriggerProduct, OfferInput, FunnelInput, BuyerType } from "../lib/postPurchase.shared";
 import { MAX_STEPS, parseJsonArray } from "../lib/postPurchase.shared";
+import { fallbackGroup, groupsForPurchase, runningPostPurchaseTests, type PurchaseContext } from "./experiments.server";
 import type { ShowWhen, TriggerType, TriggerProduct, OfferInput, FunnelInput, BuyerType, OfferType } from "../lib/postPurchase.shared";
 
 // ─── helpers ────────────────────────────────────────────────────────────────
@@ -71,6 +72,12 @@ function offerData(step: OfferInput, position: number) {
     guaranteeText: clean(step.guaranteeText, 1000),
     acceptLabel: clean(step.acceptLabel, 190),
     declineLabel: clean(step.declineLabel, 190),
+    quantityPerKid: nextBox ? 0 : clampInt(step.quantityPerKid, 0, 10, 0),
+    renewalSwitch: !nextBox && !!step.renewalSwitch,
+    renewalVariantId: step.renewalSwitch ? clean(step.renewalVariantId, 190) : null,
+    renewalUnitPrice: step.renewalSwitch ? clean(step.renewalUnitPrice, 20) : null,
+    renewalUnitsPerKid: clampInt(step.renewalUnitsPerKid, 1, 12, 3),
+    renewalIntervalDays: clampInt(step.renewalIntervalDays, 7, 365, 84),
   };
 }
 
@@ -101,6 +108,9 @@ export function validateFunnel(data: FunnelInput): string | null {
     if (!s.productId || !s.variantId) return `Offer ${i + 1}: pick a product.`;
     if (s.offerType === "next_box" && !(Number(s.subFirstPrice) > 0 && Number(s.subRecurringPrice) > 0)) {
       return `Offer ${i + 1}: enter the first-delivery and recurring prices.`;
+    }
+    if (s.renewalSwitch && !(s.renewalVariantId && Number(s.renewalUnitPrice) > 0)) {
+      return `Offer ${i + 1}: pick the subscription variant and per-unit price for the new box.`;
     }
   }
   if (data.triggerType !== "all" && (!data.triggerProducts || data.triggerProducts.length === 0)) {
@@ -280,19 +290,59 @@ export function funnelFits(
 }
 
 /**
- * The funnel for an order: enabled, highest priority first, whose conditions all fit the order
- * (trigger products, subscriber / one-time, must-contain and must-not-contain variants).
+ * The funnel for an order.
+ *
+ * Running post-purchase A/B tests come first: if the order fits one of a test group's funnels, the buyer's group
+ * (from the checkout they came through, see experiments.server.ts) decides which funnel they get. Test funnels
+ * are used only through their test (their own "enabled" switch doesn't apply while the test runs).
+ * Otherwise: enabled funnels, highest priority first, whose conditions all fit the order.
  */
-export async function matchFunnel(shopDomain: string, lines: OrderLine[]) {
+export async function matchFunnel(shopDomain: string, lines: OrderLine[], ctx: PurchaseContext = {}) {
   const store = await prisma.store.findUnique({ where: { shopDomain } });
   if (!store) return null;
+  const tests = await runningPostPurchaseTests(shopDomain);
+  const testFunnelIds = new Set(tests.flatMap((t) => t.variants.flatMap((v) => v.funnels)));
+
+  if (tests.length) {
+    const testFunnels = await prisma.postPurchaseFunnel.findMany({
+      where: { storeId: store.id, id: { in: [...testFunnelIds] } },
+      include: { steps: { orderBy: { position: "asc" } } },
+    });
+    const byId = new Map(testFunnels.map((f) => [f.id, f]));
+    let resolved: Awaited<ReturnType<typeof groupsForPurchase>> | null = null;
+    for (const t of tests) {
+      // Does this order qualify for the test at all (fits any group's funnel)?
+      const fitsTest = t.variants.some((v) => v.funnels.some((id) => {
+        const f = byId.get(id);
+        return !!f && f.steps.length > 0 && funnelFits(f, lines);
+      }));
+      if (!fitsTest) continue;
+      resolved = resolved || (await groupsForPurchase(shopDomain, ctx));
+      let group = resolved.groups[t.key] || null;
+      let source = resolved.source;
+      if (!group || !t.variants.some((v) => v.key === group)) {
+        const seed = ctx.customerId ? `c${numericId(ctx.customerId)}` : `r${ctx.referenceId || ""}`;
+        group = fallbackGroup(t, seed);
+        source = "fallback";
+      }
+      const variant = t.variants.find((v) => v.key === group);
+      for (const id of variant?.funnels || []) {
+        const f = byId.get(id);
+        if (f && f.steps.length && funnelFits(f, lines)) {
+          return Object.assign(f, { ab: { testKey: t.key, testId: t.id, group: variant!.key, source } });
+        }
+      }
+    }
+  }
+
   const funnels = await prisma.postPurchaseFunnel.findMany({
     where: { storeId: store.id, enabled: true },
     include: { steps: { orderBy: { position: "asc" } } },
     orderBy: [{ priority: "desc" }, { updatedAt: "desc" }],
   });
   for (const f of funnels) {
-    if (f.steps.length && funnelFits(f, lines)) return f;
+    if (testFunnelIds.has(f.id)) continue;
+    if (f.steps.length && funnelFits(f, lines)) return Object.assign(f, { ab: null as null | { testKey: string; testId: string; group: string; source: string } });
   }
   return null;
 }
@@ -303,6 +353,7 @@ export function publicFunnel(f: NonNullable<Awaited<ReturnType<typeof matchFunne
     id: f.id,
     name: f.name,
     timerMinutes: f.timerMinutes,
+    ab: (f as any).ab ? { testKey: (f as any).ab.testKey, group: (f as any).ab.group } : null,
     steps: f.steps.map((s) => ({
       id: s.id,
       position: s.position,
@@ -331,6 +382,11 @@ export function publicFunnel(f: NonNullable<Awaited<ReturnType<typeof matchFunne
       guaranteeText: s.guaranteeText,
       acceptLabel: s.acceptLabel,
       declineLabel: s.declineLabel,
+      quantityPerKid: s.quantityPerKid,
+      renewalSwitch: s.renewalSwitch,
+      renewalUnitPrice: s.renewalUnitPrice,
+      renewalUnitsPerKid: s.renewalUnitsPerKid,
+      renewalIntervalDays: s.renewalIntervalDays,
     })),
   };
 }
@@ -347,14 +403,20 @@ export async function offerChanges(
   shopDomain: string,
   offerId: string,
   quantity: number,
-  ctx: { referenceId?: string; customerId?: string | null } = {},
+  ctx: { referenceId?: string; customerId?: string | null; kids?: number } = {},
 ) {
   const store = await prisma.store.findUnique({ where: { shopDomain } });
   if (!store) return null;
   const offer = await prisma.postPurchaseOffer.findFirst({
-    where: { id: offerId, funnel: { storeId: store.id, enabled: true } },
+    where: { id: offerId, funnel: { storeId: store.id } },
+    include: { funnel: { select: { enabled: true } } },
   });
   if (!offer) return null;
+  // A funnel that is a group of a running A/B test is live through the test, whatever its own switch says.
+  const tests = await runningPostPurchaseTests(shopDomain);
+  const test = tests.find((t) => t.variants.some((v) => v.funnels.includes(offer.funnelId)));
+  const ab = test ? { testKey: test.key, group: test.variants.find((v) => v.funnels.includes(offer.funnelId))!.key } : null;
+  if (!offer.funnel.enabled && !test) return null;
 
   if (offer.offerType === "next_box") {
     if (!ctx.referenceId) return null;
@@ -386,7 +448,35 @@ export async function offerChanges(
     return { offer, quantity: 1, changes: [change] };
   }
 
-  const qty = offer.fixedQuantity > 0 ? offer.fixedQuantity : clampInt(quantity, 1, offer.maxQuantity, 1);
+  const kids = clampInt(ctx.kids, 1, 5, 1);
+  const qty =
+    offer.quantityPerKid > 0
+      ? offer.quantityPerKid * kids
+      : offer.fixedQuantity > 0
+        ? offer.fixedQuantity
+        : clampInt(quantity, 1, offer.maxQuantity, 1);
+  if (offer.renewalSwitch && ctx.referenceId && offer.renewalVariantId && offer.renewalUnitPrice) {
+    const data = {
+      shop: shopDomain,
+      funnelId: offer.funnelId,
+      offerId: offer.id,
+      referenceId: ctx.referenceId,
+      customerId: ctx.customerId ? numericId(ctx.customerId) : null,
+      experimentKey: ab?.testKey || null,
+      variant: ab?.group || null,
+      quantity: qty,
+      kids,
+      renewalVariantId: numericId(offer.renewalVariantId),
+      renewalUnitPrice: offer.renewalUnitPrice,
+      renewalUnitsPerKid: offer.renewalUnitsPerKid,
+      renewalIntervalDays: offer.renewalIntervalDays,
+    };
+    await prisma.subSwitchRequest.upsert({
+      where: { referenceId_offerId: { referenceId: ctx.referenceId, offerId: offer.id } },
+      update: { customerId: data.customerId, quantity: qty, kids, experimentKey: data.experimentKey, variant: data.variant },
+      create: data,
+    });
+  }
   const change: Record<string, unknown> = {
     type: "add_variant",
     variantId: Number(numericId(offer.variantId)),
@@ -400,6 +490,11 @@ export async function offerChanges(
 
 /** The buyer accepted a "next box" offer (Shopify applied the change): let the job create the subscription. */
 export async function confirmNextBox(referenceId: string, offerId: string) {
+  await prisma.subSwitchRequest.updateMany({
+    where: { referenceId, offerId, status: "signed" },
+    // Give Recharge a few minutes to create the subscription from the new order before we look for it.
+    data: { status: "pending", nextAttemptAt: new Date(Date.now() + 3 * 60000) },
+  });
   return prisma.nextBoxRequest.updateMany({
     where: { referenceId, offerId, status: "signed" },
     data: { status: "pending", nextAttemptAt: new Date() },

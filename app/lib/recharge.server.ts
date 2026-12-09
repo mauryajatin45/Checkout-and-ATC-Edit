@@ -97,3 +97,63 @@ export async function setSubscriptionPrice(id: string | number, price: string) {
   const r = await call<{ subscription: RcSubscription }>("PUT", `/subscriptions/${id}`, { price: Number(price) });
   return r.subscription;
 }
+
+// ─── subscription switch (post-purchase "3-month box") ───────────────────────
+
+export interface RcSubscriptionFull extends RcSubscription {
+  quantity: number;
+  variant_title?: string;
+  order_interval_unit: string;
+  order_interval_frequency: string | number;
+  charge_interval_frequency: string | number;
+  created_at: string;
+}
+
+export async function customerSubscriptions(customerId: number) {
+  const r = await call<{ subscriptions: RcSubscriptionFull[] }>("GET", `/subscriptions?customer_id=${customerId}&status=active&limit=50`);
+  return r.subscriptions || [];
+}
+
+export async function getSubscriptionFull(id: string | number) {
+  const r = await call<{ subscription: RcSubscriptionFull }>("GET", `/subscriptions/${id}`);
+  return r.subscription;
+}
+
+export async function updateSubscription(
+  id: string | number,
+  input: {
+    variantId?: string;
+    variantTitle?: string | null;
+    quantity?: number;
+    price?: string | number;
+    intervalUnit?: string;
+    intervalFrequency?: number;
+  },
+) {
+  const body: Record<string, unknown> = {};
+  if (input.variantId) body.external_variant_id = { ecommerce: String(input.variantId) };
+  if (input.variantTitle) body.variant_title = input.variantTitle;
+  if (input.quantity) body.quantity = input.quantity;
+  if (input.price !== undefined) body.price = Number(input.price);
+  if (input.intervalFrequency) {
+    body.order_interval_unit = input.intervalUnit || "day";
+    body.order_interval_frequency = input.intervalFrequency;
+    body.charge_interval_frequency = input.intervalFrequency;
+  }
+  const r = await call<{ subscription: RcSubscriptionFull }>("PUT", `/subscriptions/${id}`, body);
+  return r.subscription;
+}
+
+export async function setNextChargeDate(id: string | number, date: string) {
+  const r = await call<{ subscription: RcSubscriptionFull }>("POST", `/subscriptions/${id}/set_next_charge_date`, { date });
+  return r.subscription;
+}
+
+/** The Shopify order id of the customer's most recent successful charge (their first order, for a new subscriber). */
+export async function latestChargeOrderId(customerId: number) {
+  const r = await call<{ charges: Array<{ external_order_id?: { ecommerce?: string }; processed_at?: string }> }>(
+    "GET",
+    `/charges?customer_id=${customerId}&status=success&sort_by=id-desc&limit=5`,
+  );
+  return r.charges?.[0]?.external_order_id?.ecommerce || null;
+}

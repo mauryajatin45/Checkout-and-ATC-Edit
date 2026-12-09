@@ -29,6 +29,8 @@ export default function App() {
         <Link to="/app/post-purchase">Post Purchase</Link>
         <Link to="/app/thank-you">Thank You Page</Link>
         <Link to="/app/trust">Trust Badges</Link>
+        <Link to="/app/experiments">A/B Tests</Link>
+        <Link to="/app/survey">Customer Survey</Link>
       </NavMenu>
       <Outlet />
     </AppProvider>
