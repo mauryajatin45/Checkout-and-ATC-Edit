@@ -46,6 +46,74 @@ function post(inputData, path, body) {
   });
 }
 
+/** Kids in the order: "2 Kids (2 Bags)" / "3 Niños (3 Bolsas)" lines, times their quantity. 0 if none. */
+function kidsInOrder(inputData) {
+  let kids = 0;
+  (inputData.initialPurchase.lineItems || []).forEach((l) => {
+    const title = (l.product && l.product.variant && l.product.variant.title) || "";
+    const m = String(title).match(/^\s*(\d+)\s*(?:kids?|niñ[oa]s?|ninos?)\b/i);
+    if (m) kids += Number(m[1]) * (Number(l.quantity) || 1);
+  });
+  return Math.min(5, kids);
+}
+
+function lang(inputData) {
+  return String(inputData.locale || "en").toLowerCase().slice(0, 2) === "es" ? "es" : "en";
+}
+
+const STRINGS = {
+  en: {
+    confirmed: "Your order is confirmed. One last exclusive offer before your receipt",
+    addedOneMore: "Added to your order. One more exclusive offer: ",
+    waitTitle: "Wait! Your order isn't complete",
+    greatChoice: "Great choice!",
+    priceExpires: "This price expires in ",
+    offerExpires: "This offer expires in ",
+    quantity: "Quantity",
+    subtotal: "Subtotal",
+    shipping: "Shipping",
+    taxes: "Taxes",
+    total: "Total",
+    free: "Free",
+    youSave: "You save",
+    plusShipping: "shipping",
+    adding: "Adding to your order…",
+    updating: "Updating…",
+    payNow: "Pay now · {price}",
+    decline: "Decline this offer",
+    couldNotAdd: "We couldn't add this to your order. You have not been charged.",
+    notAvailable: "This offer is not available.",
+    tooMany: "That many aren't available. You can still add one.",
+    renewalTitle: "Your subscription after this",
+    renewal: "Your subscription becomes a {months}-month box: {units} bags at {unit} per bag ({boxTotal}) every {days} days, first renewal around {date}. You can change, skip or cancel anytime from your account.",
+  },
+  es: {
+    confirmed: "Tu pedido está confirmado. Una última oferta exclusiva antes de tu recibo",
+    addedOneMore: "Agregado a tu pedido. Una oferta exclusiva más: ",
+    waitTitle: "¡Espera! Tu pedido no está completo",
+    greatChoice: "¡Excelente elección!",
+    priceExpires: "Este precio vence en ",
+    offerExpires: "Esta oferta vence en ",
+    quantity: "Cantidad",
+    subtotal: "Subtotal",
+    shipping: "Envío",
+    taxes: "Impuestos",
+    total: "Total",
+    free: "Gratis",
+    youSave: "Ahorras",
+    plusShipping: "envío",
+    adding: "Agregando a tu pedido…",
+    updating: "Actualizando…",
+    payNow: "Pagar ahora · {price}",
+    decline: "Rechazar esta oferta",
+    couldNotAdd: "No pudimos agregar esto a tu pedido. No se te ha cobrado.",
+    notAvailable: "Esta oferta no está disponible.",
+    tooMany: "No hay tantas disponibles. Aún puedes agregar una.",
+    renewalTitle: "Tu suscripción después de esto",
+    renewal: "Tu suscripción pasa a ser una caja de {months} meses: {units} bolsas a {unit} por bolsa ({boxTotal}) cada {days} días, primera renovación alrededor del {date}. Puedes cambiarla, saltarla o cancelarla cuando quieras desde tu cuenta.",
+  },
+};
+
 function fetchFunnel(inputData) {
   const lineItems = (inputData.initialPurchase.lineItems || []).map((l) => ({
     productId: l.product && l.product.id,
@@ -54,7 +122,9 @@ function fetchFunnel(inputData) {
     // Set on subscription lines; lets a funnel target subscribers or one-time buyers.
     sellingPlanId: l.sellingPlanId || null,
   }));
-  return post(inputData, "/api/post-purchase/offer", { lineItems })
+  const totalSet = inputData.initialPurchase.totalPriceSet;
+  const total = totalSet && totalSet.presentmentMoney ? Number(totalSet.presentmentMoney.amount) : null;
+  return post(inputData, "/api/post-purchase/offer", { lineItems, total })
     .then((r) => (r.ok ? r.json() : null))
     .then((d) => (d && d.funnel && d.funnel.steps && d.funnel.steps.length ? d.funnel : null))
     .catch(() => null);
@@ -158,6 +228,8 @@ class OfferPage {
     this.input = api.inputData;
     this.funnel = null;
     this.owned = orderProductIds(this.input);
+    this.kids = kidsInOrder(this.input);
+    this.lang = lang(this.input);
     this.stepIndex = -1;
     this.qty = 1;
     this.calc = null; // Shopify's calculated purchase for the current step and quantity
@@ -186,6 +258,16 @@ class OfferPage {
     this.goTo(nextStep(this.funnel, 0, null, this.owned));
   }
 
+  startQty(step) {
+    if (Number(step.quantityPerKid) > 0) return Number(step.quantityPerKid) * Math.max(1, this.kids);
+    return Number(step.fixedQuantity) > 0 ? Number(step.fixedQuantity) : 1;
+  }
+
+  /** Text in the buyer's language (EN / ES). */
+  s(key) {
+    return (STRINGS[this.lang] || STRINGS.en)[key] || STRINGS.en[key] || key;
+  }
+
   c(type, props, children) {
     return this.root.createComponent(type, props || {}, children || []);
   }
@@ -208,7 +290,7 @@ class OfferPage {
   async goTo(index) {
     if (index < 0 || this.accepted >= MAX_ACCEPTED) return this.finish();
     this.stepIndex = index;
-    this.qty = Number(this.step.fixedQuantity) > 0 ? Number(this.step.fixedQuantity) : 1;
+    this.qty = this.startQty(this.step);
     this.error = null;
     this.calc = null;
     const ok = await this.recalculate();
@@ -232,7 +314,7 @@ class OfferPage {
     try {
       const res = await this.api.calculateChangeset({ changes: changesFor(this.step, this.qty) });
       if (res.status !== "processed" || (res.errors && res.errors.length)) {
-        this.error = (res.errors && res.errors[0] && res.errors[0].message) || "This offer is not available.";
+        this.error = (res.errors && res.errors[0] && res.errors[0].message) || this.s("notAvailable");
         return false;
       }
       this.calc = res.calculatedPurchase;
@@ -252,7 +334,7 @@ class OfferPage {
     if (!ok) {
       this.qty = 1;
       await this.recalculate();
-      this.error = "That many aren't available. You can still add one.";
+      this.error = this.s("tooMany");
     } else {
       this.error = null;
     }
@@ -266,12 +348,12 @@ class OfferPage {
     this.draw();
     const step = this.step;
     try {
-      const r = await post(this.input, "/api/post-purchase/sign", { offerId: step.id, quantity: this.qty });
+      const r = await post(this.input, "/api/post-purchase/sign", { offerId: step.id, quantity: this.qty, kids: Math.max(1, this.kids) });
       const signed = r.ok ? await r.json() : null;
-      if (!signed || !signed.token) throw new Error("We couldn't add this to your order. You have not been charged.");
+      if (!signed || !signed.token) throw new Error(this.s("couldNotAdd"));
       const result = await this.api.applyChangeset(signed.token);
       if (result.errors && result.errors.length) {
-        throw new Error(result.errors[0].message || "We couldn't add this to your order. You have not been charged.");
+        throw new Error(result.errors[0].message || this.s("couldNotAdd"));
       }
       const charged = isNextBox(step) ? null : this.calc && this.calc.totalOutstandingSet;
       track(this.input, this.funnel, step, "accept", {
@@ -405,6 +487,28 @@ class OfferPage {
     this.mount([this.header(this.accepted > 0), layout]);
   }
 
+  /** "Your subscription becomes a 3-month box: 6 bags at $29.99 per bag ($179.94) every 84 days ..." */
+  renewalText(step, cur) {
+    const kids = Math.max(1, this.kids);
+    const units = (Number(step.renewalUnitsPerKid) || 3) * kids;
+    const unit = Number(step.renewalUnitPrice) || 0;
+    const days = Number(step.renewalIntervalDays) || 84;
+    const date = new Date(Date.now() + days * 86400000);
+    let when;
+    try {
+      when = date.toLocaleDateString(this.lang === "es" ? "es-US" : "en-US", { month: "long", day: "numeric", year: "numeric" });
+    } catch (e) {
+      when = date.toISOString().slice(0, 10);
+    }
+    return this.s("renewal")
+      .replace("{months}", String(Math.round(days / 28)))
+      .replace("{units}", String(units))
+      .replace("{unit}", this.money(unit, cur))
+      .replace("{boxTotal}", this.money(Math.round(unit * units * 100) / 100, cur))
+      .replace("{days}", String(days))
+      .replace("{date}", when);
+  }
+
   money(amount, currency) {
     const n = Number(amount) || 0;
     try {
@@ -451,7 +555,10 @@ class OfferPage {
       .replace(/\{product\}/g, this.step.productTitle || "")
       .replace(/\{percent\}/g, String(Math.round(p.pct)))
       .replace(/\{price\}/g, this.money(p.total, p.cur))
-      .replace(/\{save\}/g, this.money(p.save, p.cur));
+      .replace(/\{save\}/g, this.money(p.save, p.cur))
+      .replace(/\{kids\}/g, String(Math.max(1, this.kids)))
+      .replace(/\{qty\}/g, String(this.qty))
+      .replace(/\{unit\}/g, this.money(this.qty ? p.lineTotal / this.qty : 0, p.cur));
   }
 
   // ─── timer ────────────────────────────────────────────────────────────────
@@ -493,20 +600,20 @@ class OfferPage {
     this.timerText = this.deadline ? this.t(this.timeLeft()) : null;
     const headerChildren = [
       this.c(TextBlock, {}, [
-        this.t(firstAccepted ? "Added to your order. One more exclusive offer: " : "Your order is confirmed. One last exclusive offer before your receipt"),
+        this.t(firstAccepted ? this.s("addedOneMore") : this.s("confirmed")),
       ]),
     ];
     if (this.timerText) {
       headerChildren.push(
         this.c(TextBlock, { size: "small" }, [
-          this.t("This price expires in "),
+          this.t(this.s("priceExpires")),
           this.c(Text, { emphasized: true, appearance: "critical" }, [this.timerText]),
         ]),
       );
     }
     const header = this.c(
       CalloutBanner,
-      { title: firstAccepted ? "Great choice!" : "Wait! Your order isn't complete", background: "secondary", border: "none", alignment: "center", spacing: "tight" },
+      { title: firstAccepted ? this.s("greatChoice") : this.s("waitTitle"), background: "secondary", border: "none", alignment: "center", spacing: "tight" },
       headerChildren,
     );
 
@@ -528,10 +635,10 @@ class OfferPage {
     priceParts.push(this.c(Text, { size: "xlarge", emphasized: true }, [this.t(this.calc ? this.money(p.lineTotal, p.cur) : "…")]));
     if (step.showShippingNote && this.calc && p.shipping > 0.009) {
       // Shipping is charged on top of the item price: say so right next to the price.
-      priceParts.push(this.c(Text, { size: "medium", subdued: true }, [this.t(`+ ${this.money(p.shipping, p.cur)} shipping`)]));
+      priceParts.push(this.c(Text, { size: "medium", subdued: true }, [this.t(`+ ${this.money(p.shipping, p.cur)} ${this.s("plusShipping")}`)]));
     }
     if (p.save > 0.009) {
-      priceParts.push(this.c(Text, { size: "medium", emphasized: true, appearance: "success" }, [this.t(`You save ${this.money(p.save, p.cur)}`)]));
+      priceParts.push(this.c(Text, { size: "medium", emphasized: true, appearance: "success" }, [this.t(`${this.s("youSave")} ${this.money(p.save, p.cur)}`)]));
     }
     details.push(this.c(InlineStack, { spacing: "tight", alignment: "baseline" }, priceParts));
 
@@ -549,10 +656,10 @@ class OfferPage {
 
     // Quantity
     const maxQty = Math.max(1, Number(step.maxQuantity) || 1);
-    if (maxQty > 1 && !(Number(step.fixedQuantity) > 0)) {
+    if (maxQty > 1 && !(Number(step.fixedQuantity) > 0) && !(Number(step.quantityPerKid) > 0)) {
       details.push(
         this.c(Select, {
-          label: "Quantity",
+          label: this.s("quantity"),
           value: String(this.qty),
           disabled: busy,
           options: Array.from({ length: maxQty }, (_, i) => ({ value: String(i + 1), label: String(i + 1) })),
@@ -565,13 +672,22 @@ class OfferPage {
     details.push(this.c(Separator, {}));
     details.push(
       this.c(BlockStack, { spacing: "xtight" }, [
-        this.row("Subtotal", this.calc ? this.money(p.lineTotal, p.cur) : "…"),
-        this.row("Shipping", this.calc ? (p.shipping > 0 ? this.money(p.shipping, p.cur) : "Free") : "…"),
-        this.row("Taxes", this.calc ? this.money(p.taxes, p.cur) : "…"),
+        this.row(this.s("subtotal"), this.calc ? this.money(p.lineTotal, p.cur) : "…"),
+        this.row(this.s("shipping"), this.calc ? (p.shipping > 0 ? this.money(p.shipping, p.cur) : this.s("free")) : "…"),
+        this.row(this.s("taxes"), this.calc ? this.money(p.taxes, p.cur) : "…"),
       ]),
     );
     details.push(this.c(Separator, {}));
-    details.push(this.row("Total", this.calc ? this.money(p.total, p.cur) : "…", true));
+    details.push(this.row(this.s("total"), this.calc ? this.money(p.total, p.cur) : "…", true));
+
+    // Auto-renewal disclosure: the subscription changes after this offer, so say exactly how before the button.
+    if (step.renewalSwitch && Number(step.renewalUnitPrice) > 0) {
+      details.push(
+        this.c(Banner, { status: "info", title: this.s("renewalTitle") }, [
+          this.c(TextBlock, { size: "small" }, [this.t(this.renewalText(step, p.cur))]),
+        ]),
+      );
+    }
 
     if (this.error) {
       details.push(this.c(Banner, { status: "critical" }, [this.c(TextBlock, {}, [this.t(this.error)])]));
@@ -582,11 +698,11 @@ class OfferPage {
       this.c(BlockStack, { spacing: "tight" }, [
         this.c(
           Button,
-          { submit: true, loading: busy, loadingLabel: this.accepting ? "Adding to your order…" : "Updating…", disabled: !this.calc, onPress: () => this.accept() },
-          [this.t(this.fill(step.acceptLabel || "Pay now · {price}", p))],
+          { submit: true, loading: busy, loadingLabel: this.accepting ? this.s("adding") : this.s("updating"), disabled: !this.calc, onPress: () => this.accept() },
+          [this.t(this.fill(step.acceptLabel || this.s("payNow"), p))],
         ),
         this.c(Button, { subdued: true, disabled: this.accepting, onPress: () => this.decline() }, [
-          this.t(this.fill(step.declineLabel || "Decline this offer", p)),
+          this.t(this.fill(step.declineLabel || this.s("decline"), p)),
         ]),
       ]),
     );

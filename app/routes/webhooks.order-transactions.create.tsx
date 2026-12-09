@@ -1,6 +1,8 @@
 import type { ActionFunctionArgs } from "@remix-run/node";
 import { authenticate } from "../shopify.server";
 import { removeUnpaidUpsellItems } from "../lib/unpaidUpsell.server";
+import { requestSubSwitchRevert } from "../lib/subSwitch.server";
+import prisma from "../db.server";
 
 /**
  * order_transactions/create
@@ -23,6 +25,14 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   try {
     const result = await removeUnpaidUpsellItems(admin, `gid://shopify/Order/${orderId}`);
     console.log(`[unpaid-upsell] ${topic} ${shop} order ${orderId}:`, JSON.stringify(result));
+    // The upsell wasn't paid: its "3-month box" subscription switch is undone too (stays a 28-day box).
+    if (result.action !== "removed") return new Response();
+    const known = await prisma.experimentOrder.findFirst({ where: { shop, orderId: String(orderId) }, select: { customerId: true, createdAt: true } });
+    await requestSubSwitchRevert(
+      shop,
+      { orderId: String(orderId), customerId: known?.customerId, orderCreatedAt: known?.createdAt },
+      "upsell charge declined",
+    );
   } catch (err) {
     console.error(`[unpaid-upsell] ${shop} order ${orderId} failed:`, err);
   }

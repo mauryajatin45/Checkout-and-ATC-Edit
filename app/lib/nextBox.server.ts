@@ -141,6 +141,10 @@ export function startNextBoxWorker() {
   if (globalThis.__nextBoxWorker || process.env.NODE_ENV === "test") return;
   globalThis.__nextBoxWorker = setInterval(() => {
     processNextBoxRequests().catch((err) => console.error("[NextBox] run failed:", err));
+    // Same minute tick: post-purchase "3-month box" subscription switches and their reverts.
+    import("./subSwitch.server")
+      .then((m) => m.processSubSwitchRequests())
+      .catch((err) => console.error("[SubSwitch] run failed:", err));
   }, MINUTE);
   globalThis.__nextBoxWorker.unref?.();
 }

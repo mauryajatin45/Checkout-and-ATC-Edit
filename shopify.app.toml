@@ -7,7 +7,7 @@ embedded = true
 
 [access_scopes]
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
-scopes = "read_metaobject_definitions,write_metaobject_definitions,read_metaobjects,write_metaobjects,read_products,write_products,write_orders,write_order_edits,customer_read_metaobjects,unauthenticated_read_metaobjects"
+scopes = "read_metaobject_definitions,write_metaobject_definitions,read_metaobjects,write_metaobjects,read_products,write_products,write_orders,write_order_edits,write_discounts,customer_read_metaobjects,unauthenticated_read_metaobjects"
 optional_scopes = [ ]
 use_legacy_install_flow = false
 
@@ -25,6 +25,18 @@ api_version = "2026-07"
   [[webhooks.subscriptions]]
   uri = "/webhooks/order-transactions/create"
   topics = [ "order_transactions/create" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/orders/create"
+  topics = [ "orders/create" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/orders/cancelled"
+  topics = [ "orders/cancelled" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/refunds/create"
+  topics = [ "refunds/create" ]
 
 [auth]
 redirect_urls = [ ]

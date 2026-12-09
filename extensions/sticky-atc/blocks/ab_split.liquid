@@ -1,0 +1,173 @@
+{% comment %}
+  App embed: A/B split tests (Checkout and ATC → A/B Tests).
+
+  Runs in <head> so a PDP test can show the visitor's version before the page paints. The running tests come from
+  the shop metafield checkout_and_atc.ab_config that the app writes; nothing is fetched to decide a group.
+
+  - Visitor id: first-party cookie zv_vid (400 days). Groups: cookie zv_ab ("testKey:GROUP|..."), so a visitor keeps
+    their group when they come back, on every page of the test (EN and ES pages share a test key).
+  - Assignment: FNV-1a("vid:testKey") % 10000 < traffic% enters the test; FNV-1a("vid:testKey:v") picks the group by
+    weight. Same formula as app/lib/experiments.shared.ts.
+  - Page tagging for PDP tests: <html data-zv-ab-KEY="B">, window.zvAB = { KEY: "B" }, and elements with class
+    zv-ab-KEY-B show only to group B (any other group's elements are hidden).
+  - The groups go to the cart as the _zv_ab attribute (order + post-purchase page), and a beacon counts the visitor
+    once per test (/apps/checkout-atc/api/ab/visit).
+{% endcomment %}
+{%- assign zv_ab_cfg = shop.metafields.checkout_and_atc.ab_config.value -%}
+{%- if zv_ab_cfg and zv_ab_cfg.tests and zv_ab_cfg.tests.size > 0 -%}
+  {%- assign zv_handle = '' -%}
+  {%- if product -%}{%- assign zv_handle = product.handle -%}{%- endif -%}
+  <style>
+    {%- for t in zv_ab_cfg.tests -%}
+      {%- for g in t.groups -%}
+        html:not([data-zv-ab-{{ t.key }}="{{ g.key }}"]) .zv-ab-{{ t.key }}-{{ g.key }}{display:none!important}
+      {%- endfor -%}
+    {%- endfor -%}
+  </style>
+  <script>
+    (function () {
+      try {
+        var C = {{ zv_ab_cfg | json }};
+        var HANDLE = {{ zv_handle | json }};
+        var ATTR = "_zv_ab";
+        var BEACON = "/apps/checkout-atc/api/ab/visit";
+        var DAYS400 = 400 * 86400;
+        // Captured before theme scripts wrap fetch, so our cart attribute update doesn't trigger their cart hooks.
+        var nativeFetch = window.fetch ? window.fetch.bind(window) : null;
+
+        function getCookie(n) {
+          var m = document.cookie.match(new RegExp("(?:^|; )" + n + "=([^;]*)"));
+          return m ? decodeURIComponent(m[1]) : "";
+        }
+        function setCookie(n, v) {
+          document.cookie = n + "=" + encodeURIComponent(v) + "; path=/; max-age=" + DAYS400 + "; SameSite=Lax";
+        }
+        function fnv(s) {
+          var h = 0x811c9dc5;
+          for (var i = 0; i < s.length; i++) {
+            h ^= s.charCodeAt(i);
+            h = Math.imul(h, 0x01000193) >>> 0;
+          }
+          return h % 10000;
+        }
+        function pick(groups, b) {
+          var total = 0, i;
+          for (i = 0; i < groups.length; i++) total += Math.max(0, groups[i].weight);
+          if (!total) return null;
+          var x = (b / 10000) * total;
+          for (i = 0; i < groups.length; i++) {
+            x -= Math.max(0, groups[i].weight);
+            if (x < 0) return groups[i].key;
+          }
+          return groups[groups.length - 1].key;
+        }
+        function parse(raw) {
+          var out = {};
+          String(raw || "").split("|").forEach(function (p) {
+            var kv = p.split(":");
+            if (kv[0] && kv[1]) out[kv[0]] = kv[1];
+          });
+          return out;
+        }
+
+        var vid = getCookie("zv_vid");
+        if (!/^[a-z0-9]{8,40}$/i.test(vid)) {
+          vid = "";
+          var chars = "abcdefghijklmnopqrstuvwxyz0123456789";
+          var rnd = window.crypto && window.crypto.getRandomValues ? window.crypto.getRandomValues(new Uint8Array(20)) : null;
+          for (var i = 0; i < 20; i++) vid += chars[(rnd ? rnd[i] : Math.floor(Math.random() * 256)) % 36];
+          setCookie("zv_vid", vid);
+        }
+
+        var saved = parse(getCookie("zv_ab"));
+        var running = {};
+        var entered = [];
+        (C.tests || []).forEach(function (t) {
+          running[t.key] = t;
+          var valid = (t.groups || []).some(function (g) { return g.key === saved[t.key]; });
+          if (saved[t.key] === "0" || valid) return; // "0" = not in this test (outside its traffic %)
+          if ((t.pages || []).indexOf(HANDLE) === -1) return;
+          if (fnv(vid + ":" + t.key) >= Math.round((Number(t.traffic) || 100) * 100)) {
+            saved[t.key] = "0";
+            return;
+          }
+          var g = pick(t.groups || [], fnv(vid + ":" + t.key + ":v"));
+          if (g) saved[t.key] = g;
+        });
+
+        // Keep only running tests; remember exclusions so a visitor isn't re-rolled.
+        var keep = [], groups = {};
+        Object.keys(saved).forEach(function (k) {
+          if (!running[k]) return;
+          keep.push(k + ":" + saved[k]);
+          if (saved[k] !== "0") groups[k] = saved[k];
+        });
+        setCookie("zv_ab", keep.join("|"));
+
+        var html = document.documentElement;
+        Object.keys(groups).forEach(function (k) {
+          html.setAttribute("data-zv-ab-" + k, groups[k]);
+          if ((running[k].pages || []).indexOf(HANDLE) !== -1) entered.push(k);
+        });
+        window.zvAB = groups;
+
+        var attr = Object.keys(groups).map(function (k) { return k + ":" + groups[k]; }).join("|");
+
+        // Count the visitor once per test (on a test page).
+        entered.forEach(function (k) {
+          var seenKey = "zv_ab_seen_" + k;
+          var seen = "";
+          try { seen = localStorage.getItem(seenKey) || ""; } catch (e) {}
+          if (seen === vid) return;
+          var payload = JSON.stringify({ t: k, g: groups[k], v: vid, p: HANDLE });
+          var sent = false;
+          try { sent = navigator.sendBeacon && navigator.sendBeacon(BEACON, payload); } catch (e) {}
+          if (!sent && nativeFetch) {
+            nativeFetch(BEACON, { method: "POST", body: payload, keepalive: true, credentials: "same-origin" }).catch(function () {});
+          }
+          try { localStorage.setItem(seenKey, vid); } catch (e) {}
+        });
+
+        // Put the groups on the cart (order attribute + post-purchase page). Checked on every page load, because
+        // the cart is replaced after each order.
+        if (attr && nativeFetch) {
+          var sync = function () {
+            nativeFetch("/cart.js", { credentials: "same-origin" })
+              .then(function (r) { return r.json(); })
+              .then(function (cart) {
+                var cur = cart && cart.attributes ? cart.attributes[ATTR] : "";
+                if (cur === attr) return;
+                var body = { attributes: {} };
+                body.attributes[ATTR] = attr;
+                return nativeFetch("/cart/update.js", {
+                  method: "POST",
+                  credentials: "same-origin",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify(body),
+                });
+              })
+              .catch(function () {});
+          };
+          if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", sync);
+          else sync();
+          // Cart permalinks (/cart/123:1) start a new cart: carry the groups along.
+          document.addEventListener("click", function (e) {
+            var a = e.target && e.target.closest ? e.target.closest('a[href*="/cart/"]') : null;
+            if (!a) return;
+            var href = a.getAttribute("href") || "";
+            if (!/\/cart\/\d+:\d+/.test(href) || href.indexOf("attributes%5B" + ATTR) !== -1 || href.indexOf("attributes[" + ATTR) !== -1) return;
+            a.setAttribute("href", href + (href.indexOf("?") === -1 ? "?" : "&") + "attributes%5B" + ATTR + "%5D=" + encodeURIComponent(attr));
+          }, true);
+        }
+      } catch (err) {}
+    })();
+  </script>
+{%- endif -%}
+
+{% schema %}
+{
+  "name": "A/B split tests",
+  "target": "head",
+  "settings": []
+}
+{% endschema %}

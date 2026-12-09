@@ -554,6 +554,55 @@ export default function (arg1, arg2) {
     renderUI();
   }
 
+  // ─── A/B tests: tell the backend which groups this checkout carries ─────────
+  // The post-purchase page gets no cart attributes, so it looks the buyer's group up by checkout token
+  // (or by products + total). Sent again when the total changes (shipping / tax), at most once per change.
+  const sig = (s) => (s && typeof s === "object" && "value" in s ? s.value : s && typeof s === "object" && "current" in s ? s.current : s);
+  let lastAbKey = "";
+  let abTimer = null;
+  function abGroups() {
+    const attrs = getCurrentAttributes();
+    for (let i = 0; i < attrs.length; i++) {
+      if (attrs[i] && attrs[i].key === "_zv_ab" && attrs[i].value) return String(attrs[i].value);
+    }
+    return "";
+  }
+  async function recordAbCheckout() {
+    if (isEditor) return;
+    const ab = abGroups();
+    if (!ab) return;
+    const token = sig(api.checkoutToken) || "";
+    const costTotal = api.cost && sig(api.cost.totalAmount);
+    const total = costTotal && costTotal.amount !== undefined ? Number(costTotal.amount) : null;
+    const variantIds = getCurrentLines()
+      .map((l) => l && l.merchandise && l.merchandise.id)
+      .filter(Boolean)
+      .map((id) => String(id).split("/").pop());
+    const key = [token, ab, total, variantIds.join(",")].join("#");
+    if (!token || key === lastAbKey) return;
+    lastAbKey = key;
+    try {
+      const sessionToken = api.sessionToken && typeof api.sessionToken.get === "function" ? await api.sessionToken.get() : "";
+      await fetch(`${baseUrl}/api/ab/checkout`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {}) },
+        body: JSON.stringify({ shop: shopDomain, token, ab, total, variantIds }),
+      });
+    } catch (e) {
+      lastAbKey = "";
+    }
+  }
+  function scheduleAbRecord() {
+    if (abTimer) clearTimeout(abTimer);
+    abTimer = setTimeout(() => {
+      recordAbCheckout().catch(() => {});
+    }, 800);
+  }
+  scheduleAbRecord();
+  for (const s of [api.cost && api.cost.totalAmount, api.checkoutToken]) {
+    if (s && typeof s.subscribe === "function") s.subscribe(scheduleAbRecord);
+  }
+
   // Initial load
   loadUpsellCampaign(true);
 
@@ -562,12 +611,14 @@ export default function (arg1, arg2) {
     lines.subscribe(function () {
       loadUpsellCampaign(false);
       renderUI();
+      scheduleAbRecord();
     });
   }
 
   if (attributes && typeof attributes.subscribe === "function") {
     attributes.subscribe(function () {
       loadUpsellCampaign(false);
+      scheduleAbRecord();
     });
   }
 }

@@ -10,7 +10,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 };
 
 /**
- * POST { referenceId, offerId, quantity } -> { token }
+ * POST { referenceId, offerId, quantity, kids } -> { token }
  * Signs the order change Shopify will apply. The change is rebuilt from the saved offer, so the browser
  * can only pick which offer and how many (up to the offer's max), never the price.
  */
@@ -25,6 +25,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const built = await offerChanges(shop, String(body.offerId), Number(body.quantity) || 1, {
     referenceId: String(signedInput.referenceId || referenceId),
     customerId: signedInput.customerId ? String(signedInput.customerId) : null,
+    kids: Number(body.kids) || 1,
   });
   if (!built) return cors(json({ error: "offer_not_found" }, { status: 404 }));
 
