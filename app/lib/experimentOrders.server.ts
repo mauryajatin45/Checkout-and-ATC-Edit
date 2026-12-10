@@ -251,10 +251,37 @@ export async function recordTestTransaction(shop: string, payload: any) {
   }
 }
 
-/** disputes/create: chargeback amount against the order's arm. */
+/**
+ * disputes/create + disputes/update: chargebacks against the order's arm. Each dispute is kept by id (webhook retries
+ * and updates don't double count); a dispute the store wins drops out (amount and fee). The disputed amount comes off
+ * the order's contribution in full, plus the chargeback fee per dispute.
+ */
 export async function recordTestDispute(shop: string, payload: any) {
   const orderId = payload?.order_id ? String(payload.order_id) : "";
-  if (!orderId) return;
-  const amount = num(payload?.amount);
-  await prisma.experimentOrder.updateMany({ where: { shop, orderId }, data: { chargeback: { increment: amount } } });
+  const disputeId = payload?.id ? String(payload.id) : "";
+  if (!orderId || !disputeId) return;
+  const rows = await prisma.experimentOrder.findMany({ where: { shop, orderId }, select: { id: true, disputes: true } });
+  for (const row of rows) {
+    let map: Record<string, { amount: number; status: string; type?: string }> = {};
+    try {
+      map = row.disputes ? JSON.parse(row.disputes) : {};
+    } catch {
+      map = {};
+    }
+    map[disputeId] = {
+      amount: num(payload?.amount),
+      status: String(payload?.status || "open").toLowerCase(),
+      type: payload?.type ? String(payload.type) : undefined,
+    };
+    // Inquiries aren't chargebacks; won disputes are reversed.
+    const counted = Object.values(map).filter((d) => d.status !== "won" && d.type !== "inquiry");
+    await prisma.experimentOrder.update({
+      where: { id: row.id },
+      data: {
+        disputes: JSON.stringify(map),
+        chargeback: Math.round(counted.reduce((x, d) => x + d.amount, 0) * 100) / 100,
+        chargebackCount: counted.length,
+      },
+    });
+  }
 }
