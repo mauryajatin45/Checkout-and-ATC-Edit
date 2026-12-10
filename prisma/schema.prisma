@@ -501,6 +501,10 @@ model ExperimentOrder {
   netRevenue   Float    @default(0) // total_price - total_tax, after discounts and post-purchase additions
   refunded     Float    @default(0)
   chargeback   Float    @default(0)
+  // Disputes on the order: {"<dispute id>": {"amount": 59.98, "status": "needs_response"}}. Chargeback = amounts of
+  // disputes not won; chargebackCount = how many (each pays the chargeback fee).
+  disputes     String?  @db.Text
+  chargebackCount Int   @default(0)
   kidsBags     Int      @default(0)
   adultBags    Int      @default(0)
   kids         Int      @default(0)

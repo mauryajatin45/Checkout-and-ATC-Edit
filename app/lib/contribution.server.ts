@@ -84,7 +84,8 @@ export function orderContribution(o: OrderRow, c: Costs) {
   const fees = processor + subApp;
   const taxShare = o.total > 0 ? o.netRevenue / o.total : 1;
   const refunds = o.refunded * taxShare;
-  const cb = o.chargeback > 0 ? o.chargeback + c.chargebackFee : 0;
+  // Chargebacks reverse the disputed revenue in full, plus the fee for each dispute (won disputes drop out).
+  const cb = o.chargeback > 0 ? o.chargeback + c.chargebackFee * Math.max(1, (o as any).chargebackCount || 0) : 0;
   return {
     revenue: o.netRevenue,
     refunds,

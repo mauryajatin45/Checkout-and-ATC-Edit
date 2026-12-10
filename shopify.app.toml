@@ -39,6 +39,10 @@ api_version = "2026-07"
   topics = [ "disputes/create" ]
 
   [[webhooks.subscriptions]]
+  uri = "/webhooks/disputes/update"
+  topics = [ "disputes/update" ]
+
+  [[webhooks.subscriptions]]
   uri = "/webhooks/orders/cancelled"
   topics = [ "orders/cancelled" ]
 
