@@ -558,6 +558,8 @@ class OfferPage {
       .replace(/\{percent\}/g, String(Math.round(p.pct)))
       .replace(/\{price\}/g, this.money(p.total, p.cur))
       .replace(/\{save\}/g, this.money(p.save, p.cur))
+      .replace(/\{regular\}/g, this.money(p.compareTotal, p.cur))
+      .replace(/\{subtotal\}/g, this.money(p.lineTotal, p.cur))
       .replace(/\{kids\}/g, String(Math.max(1, this.kids)))
       .replace(/\{qty\}/g, String(this.qty))
       .replace(/\{unit\}/g, this.money(this.qty ? p.lineTotal / this.qty : 0, p.cur));

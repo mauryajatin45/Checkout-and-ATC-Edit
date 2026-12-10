@@ -10,8 +10,9 @@
     weight. Same formula as app/lib/experiments.shared.ts.
   - Page tagging for PDP tests: <html data-zv-ab-KEY="B">, window.zvAB = { KEY: "B" }, and elements with class
     zv-ab-KEY-B show only to group B (any other group's elements are hidden).
-  - The groups go to the cart as the _zv_ab attribute (order + post-purchase page), and a beacon counts the visitor
-    once per test (/apps/checkout-atc/api/ab/visit).
+  - The groups go to the cart as the _zv_ab attribute (order + post-purchase page) with the visitor id (_zv_vid), and
+    a beacon counts the visitor once per test (/apps/checkout-atc/api/ab/visit) with device, new/returning and the
+    first-touch utm_campaign, plus the first add to cart (funnel step).
 {% endcomment %}
 {%- assign zv_ab_cfg = shop.metafields.checkout_and_atc.ab_config.value -%}
 {%- if zv_ab_cfg and zv_ab_cfg.tests and zv_ab_cfg.tests.size > 0 -%}
@@ -71,7 +72,19 @@
         }
 
         var vid = getCookie("zv_vid");
-        if (!/^[a-z0-9]{8,40}$/i.test(vid)) {
+        var returning = /^[a-z0-9]{8,40}$/i.test(vid);
+        // First-touch campaign (for report cuts): utm_campaign of the first landing, kept 30 days.
+        var camp = getCookie("zv_utm");
+        try {
+          var q = new URLSearchParams(location.search).get("utm_campaign");
+          if (q && !camp) {
+            camp = q.slice(0, 80);
+            document.cookie = "zv_utm=" + encodeURIComponent(camp) + "; path=/; max-age=" + 30 * 86400 + "; SameSite=Lax";
+          }
+        } catch (e) {}
+        var ua = navigator.userAgent || "";
+        var device = /iPad|Tablet|(Android(?!.*Mobile))/i.test(ua) ? "tablet" : /Mobi|iPhone|Android/i.test(ua) ? "mobile" : "desktop";
+        if (!returning) {
           vid = "";
           var chars = "abcdefghijklmnopqrstuvwxyz0123456789";
           var rnd = window.crypto && window.crypto.getRandomValues ? window.crypto.getRandomValues(new Uint8Array(20)) : null;
@@ -119,7 +132,7 @@
           var seen = "";
           try { seen = localStorage.getItem(seenKey) || ""; } catch (e) {}
           if (seen === vid) return;
-          var payload = JSON.stringify({ t: k, g: groups[k], v: vid, p: HANDLE });
+          var payload = JSON.stringify({ t: k, g: groups[k], v: vid, p: HANDLE, d: device, r: returning ? 1 : 0, c: camp || "" });
           var sent = false;
           try { sent = navigator.sendBeacon && navigator.sendBeacon(BEACON, payload); } catch (e) {}
           if (!sent && nativeFetch) {
@@ -127,6 +140,47 @@
           }
           try { localStorage.setItem(seenKey, vid); } catch (e) {}
         });
+
+        function send(payload) {
+          var sent = false;
+          try { sent = navigator.sendBeacon && navigator.sendBeacon(BEACON, payload); } catch (e) {}
+          if (!sent && nativeFetch) {
+            nativeFetch(BEACON, { method: "POST", body: payload, keepalive: true, credentials: "same-origin" }).catch(function () {});
+          }
+        }
+        // First add to cart per test (funnel step), from fetch / XHR calls to /cart/add or a classic form submit.
+        var testKeys = Object.keys(groups);
+        if (testKeys.length) {
+          var atcSent = false;
+          var atc = function () {
+            if (atcSent) return;
+            atcSent = true;
+            testKeys.forEach(function (k) {
+              var key = "zv_ab_atc_" + k;
+              try { if (localStorage.getItem(key) === vid) return; localStorage.setItem(key, vid); } catch (e) {}
+              send(JSON.stringify({ t: k, g: groups[k], v: vid, e: "atc" }));
+            });
+          };
+          var isAdd = function (u) { return /\/cart\/add(\.js)?(\?|$)/.test(String(u || "")); };
+          if (window.fetch) {
+            var wrapped = window.fetch;
+            window.fetch = function (input, init) {
+              try { if (isAdd(typeof input === "string" ? input : input && input.url)) atc(); } catch (e) {}
+              return wrapped.apply(this, arguments);
+            };
+          }
+          if (window.XMLHttpRequest) {
+            var open = XMLHttpRequest.prototype.open;
+            XMLHttpRequest.prototype.open = function (m, u) {
+              try { if (isAdd(u)) atc(); } catch (e) {}
+              return open.apply(this, arguments);
+            };
+          }
+          document.addEventListener("submit", function (e) {
+            var f = e.target;
+            if (f && f.action && isAdd(f.action)) atc();
+          }, true);
+        }
 
         // Put the groups on the cart (order attribute + post-purchase page). Checked on every page load, because
         // the cart is replaced after each order.
@@ -136,9 +190,11 @@
               .then(function (r) { return r.json(); })
               .then(function (cart) {
                 var cur = cart && cart.attributes ? cart.attributes[ATTR] : "";
-                if (cur === attr) return;
+                var curVid = cart && cart.attributes ? cart.attributes._zv_vid : "";
+                if (cur === attr && curVid === vid) return;
                 var body = { attributes: {} };
                 body.attributes[ATTR] = attr;
+                body.attributes._zv_vid = vid;
                 return nativeFetch("/cart/update.js", {
                   method: "POST",
                   credentials: "same-origin",
@@ -156,7 +212,7 @@
             if (!a) return;
             var href = a.getAttribute("href") || "";
             if (!/\/cart\/\d+:\d+/.test(href) || href.indexOf("attributes%5B" + ATTR) !== -1 || href.indexOf("attributes[" + ATTR) !== -1) return;
-            a.setAttribute("href", href + (href.indexOf("?") === -1 ? "?" : "&") + "attributes%5B" + ATTR + "%5D=" + encodeURIComponent(attr));
+            a.setAttribute("href", href + (href.indexOf("?") === -1 ? "?" : "&") + "attributes%5B" + ATTR + "%5D=" + encodeURIComponent(attr) + "&attributes%5B_zv_vid%5D=" + vid);
           }, true);
         }
       } catch (err) {}

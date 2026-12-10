@@ -7,7 +7,7 @@ import { TitleBar } from "@shopify/app-bridge-react";
 import prisma from "../db.server";
 import { authenticate } from "../shopify.server";
 import { listExperiments, publishConfig, setExperimentStatus } from "../models/experiments.server";
-import { createKidsThreeMonthTest, KIDS_TEST_KEY } from "../lib/abTemplates.server";
+import { AA_TEST_KEY, createKidsAATest, createKidsThreeMonthTest, KIDS_TEST_KEY } from "../lib/abTemplates.server";
 import { parseJsonArray } from "../lib/postPurchase.shared";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
@@ -16,12 +16,13 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const ids = tests.map((t) => t.id);
   const [visitors, orders] = await Promise.all([
     prisma.experimentVisitor.groupBy({ by: ["experimentId"], where: { experimentId: { in: ids } }, _count: { _all: true } }),
-    prisma.experimentOrder.groupBy({ by: ["experimentId"], where: { experimentId: { in: ids }, cancelled: false }, _count: { _all: true } }),
+    prisma.experimentOrder.groupBy({ by: ["experimentId"], where: { experimentId: { in: ids }, cancelled: false, kind: "first", excluded: false }, _count: { _all: true } }),
   ]);
   return json({
     shop: session.shop,
     hasKidsTest: tests.some((t) => t.key === KIDS_TEST_KEY),
     kidsTestRebuildable: tests.some((t) => t.key === KIDS_TEST_KEY && !t.startedAt),
+    hasAATest: tests.some((t) => t.key === AA_TEST_KEY),
     tests: tests.map((t) => ({
       id: t.id,
       key: t.key,
@@ -46,6 +47,10 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       const r = await createKidsThreeMonthTest(session.shop, admin, { rebuild: form.get("rebuild") === "1" });
       return redirect(`/app/experiments/${r.id}`);
     }
+    if (intent === "template-aa") {
+      const r = await createKidsAATest(session.shop);
+      return redirect(`/app/experiments/${r.id}`);
+    }
     if (intent === "status") {
       await setExperimentStatus(session.shop, String(form.get("id")), String(form.get("status")));
       const pub = await publishConfig(session.shop, admin);
@@ -60,7 +65,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 const STATUS_TONE: Record<string, any> = { running: "success", paused: "attention", ended: undefined, draft: "info" };
 
 export default function ExperimentsIndex() {
-  const { tests, hasKidsTest, kidsTestRebuildable } = useLoaderData<typeof loader>();
+  const { tests, hasKidsTest, kidsTestRebuildable, hasAATest } = useLoaderData<typeof loader>();
   const actionData = useActionData<typeof action>() as any;
   const navigate = useNavigate();
   const submit = useSubmit();
@@ -81,13 +86,15 @@ export default function ExperimentsIndex() {
       title="A/B Tests"
       subtitle="Split visitors into groups that stay put, then compare conversion, upsell take rate and revenue per visitor."
       primaryAction={{ content: "New test", onAction: () => navigate("/app/experiments/new") }}
-      secondaryActions={
-        !hasKidsTest
+      secondaryActions={[
+        ...(!hasKidsTest
           ? [{ content: "Create the kids 3-month box test", loading: busy, onAction: () => act({ intent: "template-kids" }) }]
           : kidsTestRebuildable
             ? [{ content: "Rebuild the kids test (not started yet)", loading: busy, onAction: () => act({ intent: "template-kids", rebuild: "1" }) }]
-            : []
-      }
+            : []),
+        ...(hasKidsTest && !hasAATest ? [{ content: "Create the A/A check", loading: busy, onAction: () => act({ intent: "template-aa" }) }] : []),
+        { content: "Costs", onAction: () => navigate("/app/experiments/costs") },
+      ]}
     >
       <TitleBar title="A/B Tests" />
       <Layout>

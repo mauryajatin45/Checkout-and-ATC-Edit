@@ -35,6 +35,8 @@ import { subSwitchSummary } from "../lib/subSwitch.server";
 import { rechargeConfigured } from "../lib/recharge.server";
 import { parseJsonArray } from "../lib/postPurchase.shared";
 import type { ExperimentInput, VariantInput } from "../lib/experiments.shared";
+import { contributionReport } from "../lib/contribution.server";
+import { ContributionReport } from "../components/ContributionReport";
 
 export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
@@ -44,7 +46,11 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   }
   const experiment = await getExperiment(session.shop, params.id!);
   if (!experiment) throw redirect("/app/experiments");
-  const [report, switches] = await Promise.all([experimentReport(session.shop, experiment.id), subSwitchSummary(session.shop)]);
+  const [report, switches, contribution] = await Promise.all([
+    experimentReport(session.shop, experiment.id),
+    subSwitchSummary(session.shop),
+    contributionReport(session.shop, experiment.id),
+  ]);
   return json({
     isNew: false,
     experiment: {
@@ -56,12 +62,16 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
       pages: parseJsonArray<string>(experiment.pages),
       trafficPercent: experiment.trafficPercent,
       notes: experiment.notes || "",
+      code: experiment.code || "",
+      sampleSizePerArm: experiment.sampleSizePerArm,
+      minDays: experiment.minDays,
       startedAt: experiment.startedAt,
       endedAt: experiment.endedAt,
       variants: experiment.variants.map((v) => ({ key: v.key, name: v.name, weight: v.weight, funnelIds: parseJsonArray<string>(v.funnelIds) })),
     },
     report: report?.groups || [],
     steps: report?.steps || [],
+    contribution,
     funnels,
     switches,
     rechargeReady: rechargeConfigured(),
@@ -115,6 +125,9 @@ export default function ExperimentPage() {
   const [pages, setPages] = useState((e?.pages || []).join("\n"));
   const [traffic, setTraffic] = useState(String(e?.trafficPercent ?? 100));
   const [notes, setNotes] = useState(e?.notes || "");
+  const [code, setCode] = useState((e as any)?.code || "");
+  const [sampleSize, setSampleSize] = useState(String((e as any)?.sampleSizePerArm ?? ""));
+  const [minDays, setMinDays] = useState(String((e as any)?.minDays ?? 14));
   const [variants, setVariants] = useState<VariantInput[]>(
     e?.variants || [
       { key: "A", name: "Control", weight: 50, funnelIds: [] },
@@ -142,6 +155,9 @@ export default function ExperimentPage() {
         pages: pages.split(/[\n,]+/).map((p) => p.trim()).filter(Boolean),
         trafficPercent: Number(traffic) || 100,
         notes,
+        code,
+        sampleSizePerArm: Number(sampleSize) || null,
+        minDays: Number(minDays) || 14,
         variants,
       }),
     });
@@ -186,6 +202,10 @@ export default function ExperimentPage() {
             {actionData?.warning && <Banner tone="warning">{actionData.warning}</Banner>}
             {type === "post_purchase" && !data.rechargeReady && (
               <Banner tone="warning">RECHARGE_API_TOKEN isn't set on the server: accepted “3-month box” offers will wait until it is.</Banner>
+            )}
+
+            {!data.isNew && (data as any).contribution && (
+              <ContributionReport report={(data as any).contribution} experimentId={e!.id} isPostPurchase={type === "post_purchase"} />
             )}
 
             {!data.isNew && (
@@ -275,6 +295,11 @@ export default function ExperimentPage() {
                   helpText="The rest see the normal page and aren't counted. 100% = everyone on these pages."
                   autoComplete="off"
                 />
+                <InlineStack gap="300" wrap={false}>
+                  <TextField label="Test id (from the brief)" value={code} onChange={setCode} placeholder="ZOY-PP-001" helpText="Tagged on orders and subscriptions with the arm, e.g. ZOY-PP-001:A." autoComplete="off" />
+                  <TextField label="Sample size per arm" type="number" value={sampleSize} onChange={setSampleSize} helpText="Pre-registered N (buyers for post-purchase). Empty = estimated from live data." autoComplete="off" />
+                  <TextField label="Minimum days" type="number" value={minDays} onChange={setMinDays} autoComplete="off" />
+                </InlineStack>
                 <TextField label="Notes" value={notes} onChange={setNotes} multiline={3} autoComplete="off" />
               </BlockStack>
             </Card>
@@ -361,7 +386,7 @@ export default function ExperimentPage() {
                 <Text as="p" variant="bodySm">1. Theme editor → App embeds → turn on “A/B split tests”.</Text>
                 <Text as="p" variant="bodySm">2. Post-purchase: check each group's funnel (copy, price, Spanish text) in Post Purchase. Their own on/off switch doesn't matter while the test runs.</Text>
                 <Text as="p" variant="bodySm">3. Start the test, then open a test page in a private window: the cart gets <code>_zv_ab</code>.</Text>
-                <Text as="p" variant="bodySm">4. Agree up front how many orders per group you need before reading results.</Text>
+                <Text as="p" variant="bodySm">4. Set unit costs (A/B Tests → Costs) and the brief's sample size, then run a 1–2 day A/A test first.</Text>
               </BlockStack>
             </Card>
           </BlockStack>

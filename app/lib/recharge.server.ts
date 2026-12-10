@@ -107,6 +107,22 @@ export interface RcSubscriptionFull extends RcSubscription {
   order_interval_frequency: string | number;
   charge_interval_frequency: string | number;
   created_at: string;
+  cancelled_at?: string | null;
+  properties?: Array<{ name: string; value: string }>;
+}
+
+/** All of a customer's subscriptions, any status (newest first). */
+export async function allCustomerSubscriptions(customerId: number) {
+  const r = await call<{ subscriptions: RcSubscriptionFull[] }>("GET", `/subscriptions?customer_id=${customerId}&limit=50`);
+  return r.subscriptions || [];
+}
+
+/** Sets one line property on a subscription (keeps the others); renewal orders carry it on their line. */
+export async function setSubscriptionProperty(sub: RcSubscriptionFull, name: string, value: string) {
+  const props = (sub.properties || []).filter((p) => p && p.name !== name);
+  props.push({ name, value });
+  const r = await call<{ subscription: RcSubscriptionFull }>("PUT", `/subscriptions/${sub.id}`, { properties: props });
+  return r.subscription;
 }
 
 export async function customerSubscriptions(customerId: number) {

@@ -1,0 +1,164 @@
+import { useState } from "react";
+import { Badge, Banner, BlockStack, Box, Button, ButtonGroup, Card, DataTable, InlineStack, Text } from "@shopify/polaris";
+
+/* Net contribution scorecard, funnel by arm, guardrails, retention and cuts for one A/B test. */
+
+const money = (v: number | null | undefined) => (v === null || v === undefined ? "–" : `${v < 0 ? "−" : ""}$${Math.abs(v).toFixed(2)}`);
+const signed = (v: number | null | undefined) => (v === null || v === undefined ? "–" : `${v >= 0 ? "+" : "−"}$${Math.abs(v).toFixed(2)}`);
+const pct = (v: number | null | undefined) => (v === null || v === undefined ? "–" : `${v}%`);
+const WINDOWS = ["0", "30", "90", "180"];
+
+export function ContributionReport({ report, experimentId, isPostPurchase }: { report: any; experimentId: string; isPostPurchase: boolean }) {
+  const [win, setWin] = useState("0");
+  const [cut, setCut] = useState(0);
+  if (!report) return null;
+  const { arms, control, scorecard, sample, funnel, retention, guardrails, cuts } = report;
+  const breaches = guardrails.filter((g: any) => g.breach);
+
+  const scoreRows = scorecard.map((r: any) => {
+    const w = r.windows[win];
+    const isControl = r.arm === control;
+    return [
+      `${r.arm} · ${r.name}`,
+      r.visitors,
+      r.buyers,
+      w.n,
+      money(w.perBuyer),
+      isControl ? "control" : w.diff === null ? "–" : `${signed(w.diff)} (${w.lift ?? "–"}%)`,
+      isControl ? "" : w.low === null ? "–" : `${signed(w.low)} to ${signed(w.high)}`,
+      isControl ? "" : pct(w.pBeat),
+      money(r.perVisitor),
+    ];
+  });
+
+  const steps = funnel[0]?.steps.map((s: any) => s.step) || [];
+  const funnelRows = steps.map((name: string, i: number) => [
+    name,
+    ...funnel.map((f: any) => {
+      const s = f.steps[i];
+      const prev = i > 0 ? f.steps[i - 1].count : null;
+      const of = s.of !== undefined ? ` of ${s.of}` : "";
+      const rate = s.of !== undefined ? (s.of ? ` (${Math.round((s.count / s.of) * 1000) / 10}%)` : "") : prev ? ` (${Math.round((s.count / prev) * 1000) / 10}%)` : "";
+      return `${s.count}${of}${rate}`;
+    }),
+  ]);
+
+  const retRows = ["28", "56", "84", "112", "180"].map((d) => [
+    `Day ${d}`,
+    ...retention.map((r: any) => {
+      const x = r.days[d];
+      return x.n ? `${x.active}% active · ${x.renewed}% renewed (n ${x.n})` : "–";
+    }),
+  ]);
+
+  const c = cuts[cut];
+  const cutRows = (c?.rows || []).map((r: any) => [r.value, ...arms.map((a: string) => `${money(r.arms[a].perBuyer)} (${r.arms[a].n})`)]);
+
+  return (
+    <Card>
+      <BlockStack gap="400">
+        <InlineStack align="space-between" blockAlign="center">
+          <Text as="h2" variant="headingMd">Net contribution</Text>
+          <InlineStack gap="200">
+            <Button url="/app/experiments/costs" variant="plain">Costs</Button>
+            <Button
+              variant="plain"
+              onClick={async () => {
+                const res = await fetch(`/app/experiments/${experimentId}/export`);
+                const url = URL.createObjectURL(await res.blob());
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `ab-test-orders-${new Date().toISOString().slice(0, 10)}.csv`;
+                a.click();
+                URL.revokeObjectURL(url);
+              }}
+            >
+              Export orders (CSV)
+            </Button>
+          </InlineStack>
+        </InlineStack>
+        {!report.costsReady && (
+          <Banner tone="warning">Unit costs aren't set yet, so contribution is revenue only. Add them under Costs.</Banner>
+        )}
+        {breaches.length > 0 && (
+          <Banner tone="critical" title="Guardrail breached">
+            {breaches.map((g: any) => g.name).join(" · ")}
+          </Banner>
+        )}
+
+        <InlineStack gap="300" blockAlign="center">
+          <ButtonGroup variant="segmented">
+            {WINDOWS.map((w) => (
+              <Button key={w} pressed={win === w} onClick={() => setWin(w)}>
+                {w === "0" ? "Day 0" : `Day ${w}`}
+              </Button>
+            ))}
+          </ButtonGroup>
+          <Text as="span" tone="subdued" variant="bodySm">
+            {isPostPurchase ? "Decision: contribution per buyer." : "Decision: contribution per visitor."} Day 30+ counts only buyers old enough, with their renewals.
+          </Text>
+        </InlineStack>
+        <DataTable
+          columnContentTypes={["text", "numeric", "numeric", "numeric", "numeric", "numeric", "numeric", "numeric", "numeric"]}
+          headings={["Arm", "Visitors", "Buyers", "In window", "Per buyer", "vs control", "95% interval", "P(beats control)", "Per visitor (day 0)"]}
+          rows={scoreRows}
+        />
+        <InlineStack gap="400">
+          <Text as="span" variant="bodySm">
+            Sample: {sample.minBuyers} of {sample.targetN ?? "–"} buyers per arm{sample.reachedPct !== null ? ` (${sample.reachedPct}%)` : ""}
+            {sample.preRegistered ? " · pre-registered" : " · estimated for a 10% change"}
+          </Text>
+          <Text as="span" variant="bodySm">
+            Days run: {sample.daysRun} of at least {sample.minDays}
+          </Text>
+          {report.excludedOrders > 0 && <Text as="span" variant="bodySm" tone="subdued">{report.excludedOrders} internal/test orders left out</Text>}
+        </InlineStack>
+        <Text as="p" tone="subdued" variant="bodySm">
+          Ship if P(beats control) ≥ 95% with no guardrail breach; kill at ≥ 90% worse or any breach; flat at full sample = keep control. Top 1% of buyers capped. Look daily at guardrails only.
+        </Text>
+
+        <Box>
+          <BlockStack gap="200">
+            <Text as="h3" variant="headingSm">Guardrails</Text>
+            <DataTable
+              columnContentTypes={["text", "text", "text"]}
+              headings={["Check", "Value", ""]}
+              rows={guardrails.map((g: any) => [g.name, g.value, g.breach ? <Badge tone="critical">Breach</Badge> : <Badge tone="success">OK</Badge>])}
+            />
+          </BlockStack>
+        </Box>
+
+        <Box>
+          <BlockStack gap="200">
+            <Text as="h3" variant="headingSm">Funnel by arm</Text>
+            <DataTable columnContentTypes={["text", ...arms.map(() => "numeric" as const)]} headings={["Step", ...arms]} rows={funnelRows} />
+          </BlockStack>
+        </Box>
+
+        <Box>
+          <BlockStack gap="200">
+            <Text as="h3" variant="headingSm">Retention by arm</Text>
+            <DataTable columnContentTypes={["text", ...arms.map(() => "text" as const)]} headings={["", ...arms.map((a: string) => `${a} (${retention.find((r: any) => r.arm === a)?.subscribers ?? 0} subs)`)]} rows={retRows} />
+          </BlockStack>
+        </Box>
+
+        <Box>
+          <BlockStack gap="200">
+            <InlineStack gap="300" blockAlign="center">
+              <Text as="h3" variant="headingSm">Cuts (day-0 contribution per buyer)</Text>
+              <ButtonGroup variant="segmented">
+                {cuts.map((x: any, i: number) => (
+                  <Button key={x.dim} size="slim" pressed={cut === i} onClick={() => setCut(i)}>
+                    {x.dim}
+                  </Button>
+                ))}
+              </ButtonGroup>
+            </InlineStack>
+            <DataTable columnContentTypes={["text", ...arms.map(() => "numeric" as const)]} headings={[c?.dim || "", ...arms]} rows={cutRows} />
+            <Text as="p" tone="subdued" variant="bodySm">For learning, not for picking a winner.</Text>
+          </BlockStack>
+        </Box>
+      </BlockStack>
+    </Card>
+  );
+}

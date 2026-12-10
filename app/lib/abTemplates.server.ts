@@ -55,8 +55,8 @@ const pct = (price: number, base: number) => Math.round((1 - price / base) * 100
 const THREE_MONTH = {
   en: {
     badge: "ONE-TIME OFFER",
-    headline: "Get months 2 & 3 now for {unit} a bag",
-    sub: "Add {qty} more bags to this order ({kids} kid(s) × 2), shipped in the same box. Your subscription then becomes a 3-month box at this same price.",
+    headline: "Your next {qty} bags: {subtotal} instead of {regular}",
+    sub: "Get months 2 & 3 now for {unit} a bag instead of $39.99, added to this order ({kids} kid(s) × 2) and shipped in the same box. Your subscription then becomes a 3-month box at this same price.",
     bullets: ["Only {unit} per bag (regular $39.99)", "Ships with today's order, in the same box", "Keeps {unit} per bag on every 3-month box", "Change, skip or cancel anytime"],
     accept: "Yes, add {qty} bags · {price}",
     decline: "No thanks, keep my monthly delivery",
@@ -65,8 +65,8 @@ const THREE_MONTH = {
   },
   es: {
     badge: "OFERTA ÚNICA",
-    headline: "Llévate los meses 2 y 3 ahora a {unit} la bolsa",
-    sub: "Agrega {qty} bolsas más a este pedido ({kids} niño(s) × 2), en la misma caja. Tu suscripción pasa a ser una caja de 3 meses a este mismo precio.",
+    headline: "Tus próximas {qty} bolsas: {subtotal} en vez de {regular}",
+    sub: "Llévate los meses 2 y 3 ahora a {unit} la bolsa en vez de $39.99, agregados a este pedido ({kids} niño(s) × 2) en la misma caja. Tu suscripción pasa a ser una caja de 3 meses a este mismo precio.",
     bullets: ["Solo {unit} por bolsa (normal $39.99)", "Se envía con tu pedido de hoy, en la misma caja", "Mantienes {unit} por bolsa en cada caja de 3 meses", "Cámbiala, sáltala o cancélala cuando quieras"],
     accept: "Sí, agregar {qty} bolsas · {price}",
     decline: "No gracias, sigo con mi entrega mensual",
@@ -224,7 +224,7 @@ export async function createKidsThreeMonthTest(shop: string, admin: Admin, opts:
     declineLabel: ES_ADULTS.decline,
   };
 
-  const funnelsByGroup: Record<string, string[]> = { A: [], B: [] };
+  const funnelsByGroup: Record<string, string[]> = { C: [], A: [], B: [] };
   for (const lang of ["en", "es"] as const) {
     const p = lang === "en" ? en : es;
     // The 1-bag subscription variant: "1 Kid (1 Bag)" / "1 Niño (1 Bolsa)". Used for the upsell line and the box.
@@ -292,18 +292,100 @@ export async function createKidsThreeMonthTest(shop: string, admin: Admin, opts:
       });
       funnelsByGroup[g.key].push(p1.id, p2.id);
     }
+    // Control = today's flow without the 3-month offer: the same offer 2, shown first.
+    const ctrlCommon = {
+      enabled: false,
+      priority: 0,
+      triggerType: "products" as const,
+      triggerProducts: trigger,
+      buyerType: "subscriber" as const,
+      timerMinutes: 10,
+    };
+    const c1 = await createFunnel(shop, {
+      ...ctrlCommon,
+      name: `A/B ${KIDS_TEST_KEY} · Control · ${lang.toUpperCase()} · Path 1 (adults at checkout) · kids bag`,
+      includeVariants: adultList,
+      excludeVariants: [],
+      steps: [{ ...(lang === "en" ? enKidsBag : esKidsBag), showWhen: "always" }],
+    });
+    const c2 = await createFunnel(shop, {
+      ...ctrlCommon,
+      name: `A/B ${KIDS_TEST_KEY} · Control · ${lang.toUpperCase()} · Path 2 (no adults) · adult gummies`,
+      includeVariants: [],
+      excludeVariants: adultList,
+      steps: [{ ...(lang === "en" ? enAdult : esAdultOffer), showWhen: "always" }],
+    });
+    funnelsByGroup.C.push(c1.id, c2.id);
   }
   const exp = await createExperiment(shop, {
     key: KIDS_TEST_KEY,
-    name: "Kids post-purchase: 3-month box at $29.99 (A) vs $24.99 (B) per bag",
+    name: "Kids post-purchase: 3-month box at $29.99 (A) vs $24.99 (B) per bag vs current flow",
+    code: "ZOY-PP-001",
+    minDays: 14,
     type: "post_purchase",
     pages: [PAGES.en, PAGES.es],
     trafficPercent: 100,
     notes:
-      "A/B only on offer 1 (3-month box: +2 bags per kid now, then 3 bags per kid every 84 days at the group's per-bag price for good). " +
-      "Offer 2 is the same for both groups: Path 1 (adults added at checkout) = 1 more kids bag if they declined offer 1; " +
-      "Path 2 (no adults) = Adult Gummies upsell either way. Then the Thank you page survey. EN + ES.",
-    variants: GROUPS.map((g) => ({ key: g.key, name: `$${g.unit.toFixed(2)} per bag`, weight: 50, funnelIds: funnelsByGroup[g.key] })),
+      "Control (current flow, 34%) / A $29.99 per bag (33%) / B $24.99 per bag (33%). The arms differ only in offer 1 " +
+      "(3-month box: +2 bags per kid now, then 3 bags per kid every 84 days at the arm's per-bag price for good); control has no offer 1. " +
+      "Offer 2 is the same in every arm: Path 1 (adults added at checkout) = 1 more kids bag (in A/B only if they declined offer 1); " +
+      "Path 2 (no adults) = Adult Gummies upsell. Then the Thank you page survey. EN + ES. Decision: net contribution per buyer, " +
+      "Stage 1 at full sample (~30 days), Stage 2 after the first 84-day renewal.",
+    variants: [
+      { key: "C", name: "Control (current flow)", weight: 34, funnelIds: funnelsByGroup.C },
+      ...GROUPS.map((g) => ({ key: g.key, name: `$${g.unit.toFixed(2)} per bag`, weight: 33, funnelIds: funnelsByGroup[g.key] })),
+    ],
+  });
+  return { id: exp.id, created: true };
+}
+
+/*
+ * A/A test before the real one: two arms with the identical flow (the kids test's control funnels, copied per arm),
+ * 50/50 on the same pages, to prove the split and the report show no difference. End it before starting the real test.
+ */
+export const AA_TEST_KEY = "aa-kids";
+
+export async function createKidsAATest(shop: string) {
+  const existing = await prisma.experiment.findFirst({ where: { shop, key: AA_TEST_KEY } });
+  if (existing) return { id: existing.id, created: false };
+  const kids = await prisma.experiment.findFirst({ where: { shop, key: KIDS_TEST_KEY }, include: { variants: true } });
+  const control = kids?.variants.find((v) => v.key === "C");
+  if (!kids || !control) throw new Error("Create the kids 3-month test first: the A/A test copies its control flow.");
+  const source = await prisma.postPurchaseFunnel.findMany({
+    where: { id: { in: parseJsonArray<string>(control.funnelIds) } },
+    include: { steps: { orderBy: { position: "asc" } } },
+  });
+  const byArm: Record<string, string[]> = { A: [], B: [] };
+  for (const arm of ["A", "B"]) {
+    for (const f of source) {
+      const copy = await createFunnel(shop, {
+        name: f.name.replace(`A/B ${KIDS_TEST_KEY} · Control`, `A/A ${AA_TEST_KEY} · ${arm}`),
+        enabled: false,
+        priority: f.priority,
+        triggerType: f.triggerType as any,
+        triggerProducts: parseJsonArray<TriggerProduct>(f.triggerProducts),
+        buyerType: (f as any).buyerType,
+        includeVariants: parseJsonArray<TriggerProduct>((f as any).includeVariants),
+        excludeVariants: parseJsonArray<TriggerProduct>((f as any).excludeVariants),
+        timerMinutes: f.timerMinutes,
+        steps: f.steps.map(offerRowToInput),
+      } as any);
+      byArm[arm].push(copy.id);
+    }
+  }
+  const exp = await createExperiment(shop, {
+    key: AA_TEST_KEY,
+    name: "A/A check: identical arms on the kids pages",
+    type: "post_purchase",
+    pages: [PAGES.en, PAGES.es],
+    trafficPercent: 100,
+    code: "ZOY-AA-001",
+    minDays: 1,
+    notes: "Both arms get the same flow (today's kids post-purchase offers). Run 1–2 days: visitors, orders and contribution should not differ and the sample-ratio check should pass. End it, then start ZOY-PP-001.",
+    variants: [
+      { key: "A", name: "Same flow", weight: 50, funnelIds: byArm.A },
+      { key: "B", name: "Same flow", weight: 50, funnelIds: byArm.B },
+    ],
   });
   return { id: exp.id, created: true };
 }

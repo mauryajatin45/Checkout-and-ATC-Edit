@@ -145,6 +145,10 @@ export function startNextBoxWorker() {
     import("./subSwitch.server")
       .then((m) => m.processSubSwitchRequests())
       .catch((err) => console.error("[SubSwitch] run failed:", err));
+    // A/B tests: arm tags on new Recharge subscriptions + daily status refresh (retention by arm).
+    import("./subTag.server")
+      .then((m) => m.processSubTags())
+      .catch((err) => console.error("[SubTag] run failed:", err));
   }, MINUTE);
   globalThis.__nextBoxWorker.unref?.();
 }
