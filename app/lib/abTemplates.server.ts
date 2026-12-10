@@ -1,38 +1,58 @@
-import { createFunnel } from "../models/postPurchase.server";
+import { createFunnel, deleteFunnel } from "../models/postPurchase.server";
 import { createExperiment } from "../models/experiments.server";
-import type { OfferInput } from "./postPurchase.shared";
+import { parseJsonArray, type OfferInput, type TriggerProduct } from "./postPurchase.shared";
 import prisma from "../db.server";
 
 /*
  * Ready-made test: Zoyava kids post-purchase "3-month box" (Zee's plan, Dec 2026).
- *   Both groups: one tap adds 2 bags per kid to the first order (1 kid = 2 bags ... 5 kids = 10 bags), same box,
- *   and the subscription becomes 3 bags per kid every 84 days at the group's per-bag price, for good.
- *   Group A: $29.99 / bag ($59.98 ... $299.90).  Group B: $24.99 / bag ($49.98 ... $249.90).
- * Runs on the EN and ES kids pages; the ES funnels are in Spanish with the Spanish bags.
- * Everything is created as a draft (funnels off, test in "draft") so it can be checked before it goes live.
+ *
+ * Offer 1, the only thing that differs between the groups: one tap adds 2 bags per kid to the first order
+ * (1 kid = 2 bags ... 5 kids = 10 bags), same box, and the subscription becomes 3 bags per kid every 84 days at
+ * the group's per-bag price, for good.   Group A: $29.99 / bag.   Group B: $24.99 / bag.
+ *
+ * Offer 2 depends on whether the order already has the Adult Gummies (added at checkout):
+ *   Path 1, adults in the order:  1 more kids bag, only if they declined offer 1.
+ *   Path 2, no adults:            the Adult Gummies upsell, whether or not they took offer 1.
+ * Offer 2 is the same for both groups (copied from the live "Map C · subscriber" and "Map D · subscriber"
+ * funnels for English; Spanish versions with the Spanish products). Nobody sees the same product offered twice:
+ * the adult upsell is only on Path 2, which excludes every adult variant.
+ * Then the Thank you page (survey).
+ *
+ * Runs on the EN and ES kids pages. Everything is created as drafts (funnels off, test "draft").
  */
 
 export const KIDS_TEST_KEY = "pp-kids-3mo";
 const PAGES = { en: "zeolite-kids-detox-gummies", es: "gomitas-desintoxicantes-de-zeolita-para-ninos" };
+const ADULT_HANDLES = ["zeolite-detox-gummies", "zeolite-detox-gummies-for-adults", "gomitas-desintoxicantes-de-zeolita-para-adultos"];
+const ES_ADULT = "gomitas-desintoxicantes-de-zeolita-para-adultos";
 const GROUPS = [
   { key: "A", unit: 29.99 },
   { key: "B", unit: 24.99 },
 ];
+// Same offer price as the English adult upsell ($17.99, crossed-out $39.99).
+const ADULT_OFFER_PRICE = 17.99;
+const KIDS_BAG_PRICE = 14.99;
 
 type Admin = { graphql: (q: string, o?: any) => Promise<Response> };
+interface Product {
+  id: string;
+  title: string;
+  featuredMedia?: { preview?: { image?: { url: string } } };
+  variants: { nodes: Array<{ id: string; title: string; price: string }> };
+}
 
-async function productByHandle(admin: Admin, handle: string) {
+async function productByHandle(admin: Admin, handle: string): Promise<Product | null> {
   const res = await admin.graphql(
     `query P($h: String!) { productByIdentifier(identifier: { handle: $h }) { id title featuredMedia { preview { image { url } } }
       variants(first: 30) { nodes { id title price } } } }`,
     { variables: { h: handle } },
   );
-  return (await res.json())?.data?.productByIdentifier as
-    | { id: string; title: string; featuredMedia?: { preview?: { image?: { url: string } } }; variants: { nodes: Array<{ id: string; title: string; price: string }> } }
-    | null;
+  return (await res.json())?.data?.productByIdentifier || null;
 }
 
-const COPY = {
+const pct = (price: number, base: number) => Math.round((1 - price / base) * 1000000) / 10000;
+
+const THREE_MONTH = {
   en: {
     badge: "ONE-TIME OFFER",
     headline: "Get months 2 & 3 now for {unit} a bag",
@@ -55,23 +75,169 @@ const COPY = {
   },
 };
 
-export async function createKidsThreeMonthTest(shop: string, admin: Admin) {
+// Spanish versions of the live English offer 2s ("Map C · subscriber" kids bag, "Map D · subscriber" adults).
+const ES_KIDS_BAG = {
+  badge: "SOLO EN ESTA PÁGINA",
+  headline: "¿Hay otro pequeño en casa?",
+  sub: "Agrega una segunda bolsa para tu otro hijo por $14.99, menos que el precio de tu primer pedido de hoy. Una rutina para los dos: la misma gomita, a la misma hora, sin “¿por qué a él sí?”.",
+  bullets: ["Se envía en la misma caja, sin envío extra", "Cubierto por nuestra garantía de devolución de 60 días"],
+  accept: "Agregar una bolsa · {price}",
+  decline: "No gracias",
+  guarantee: "Un clic: se cobra a la tarjeta que acabas de usar. Se envía en la misma caja que tu pedido.",
+  discount: "Oferta exclusiva",
+};
+const ES_ADULTS = {
+  badge: "SOLO EN ESTA PÁGINA",
+  headline: "Gomitas de Zeolita para Adultos, $17.99",
+  sub: "Más barato que en el pago, y solo en esta página. Compra única, se envía con las gomitas de los niños.",
+  bullets: ["Fórmula para adultos · 60 gomitas de frutos rojos", "Se envía en la misma caja, sin envío extra", "Compra única: no es una suscripción", "Cubierto por nuestra garantía de devolución de 60 días"],
+  accept: "Sí, agregar a mi pedido · {price}",
+  decline: "No gracias",
+  guarantee: "Un clic: se cobra a la tarjeta que acabas de usar. Se envía en la misma caja que tu pedido.",
+  discount: "Oferta exclusiva",
+};
+
+/** A stored offer row back into the editor shape, to copy a live offer as-is. */
+function offerRowToInput(r: any): OfferInput {
+  return {
+    offerType: r.offerType,
+    showWhen: r.showWhen,
+    skipIfInOrder: r.skipIfInOrder,
+    showShippingNote: r.showShippingNote,
+    productId: r.productId,
+    variantId: r.variantId,
+    productTitle: r.productTitle,
+    variantTitle: r.variantTitle,
+    imageUrl: r.imageUrl,
+    variantPrice: r.variantPrice,
+    compareAtPrice: r.compareAtPrice,
+    discountPercent: r.discountPercent,
+    discountTitle: r.discountTitle,
+    maxQuantity: r.maxQuantity,
+    fixedQuantity: r.fixedQuantity,
+    badgeText: r.badgeText,
+    headline: r.headline,
+    subheadline: r.subheadline,
+    bullets: parseJsonArray<string>(r.bullets),
+    ratingText: r.ratingText,
+    guaranteeText: r.guaranteeText,
+    acceptLabel: r.acceptLabel,
+    declineLabel: r.declineLabel,
+  };
+}
+
+/** Removes the not-yet-started test and its funnels (to rebuild it). Refuses once the test has run. */
+async function removeDraftTest(shop: string) {
+  const existing = await prisma.experiment.findFirst({ where: { shop, key: KIDS_TEST_KEY }, include: { variants: true } });
+  if (!existing) return;
+  if (existing.startedAt) throw new Error("The kids 3-month test has already run: it can't be rebuilt. End it and create a new one.");
+  const funnelIds = existing.variants.flatMap((v) => parseJsonArray<string>(v.funnelIds));
+  await prisma.experiment.delete({ where: { id: existing.id } });
+  for (const id of funnelIds) await deleteFunnel(shop, id);
+}
+
+export async function createKidsThreeMonthTest(shop: string, admin: Admin, opts: { rebuild?: boolean } = {}) {
   const existing = await prisma.experiment.findFirst({ where: { shop, key: KIDS_TEST_KEY } });
-  if (existing) return { id: existing.id, created: false };
+  if (existing && !opts.rebuild) return { id: existing.id, created: false };
+  if (existing) await removeDraftTest(shop);
+
+  // Offer 2 sources: the live English funnels.
+  const store = await prisma.store.findUnique({ where: { shopDomain: shop } });
+  const live = store
+    ? await prisma.postPurchaseFunnel.findMany({ where: { storeId: store.id }, include: { steps: { orderBy: { position: "asc" } } } })
+    : [];
+  const mapC = live.find((f) => f.name.startsWith("Map C · subscriber"));
+  const mapD = live.find((f) => f.name.startsWith("Map D · subscriber"));
+  if (!mapC || !mapD) throw new Error("Couldn't find the live “Map C · subscriber” and “Map D · subscriber” funnels to copy offer 2 from.");
+
+  const en = await productByHandle(admin, PAGES.en);
+  const es = await productByHandle(admin, PAGES.es);
+  const esAdult = await productByHandle(admin, ES_ADULT);
+  if (!en || !es || !esAdult) throw new Error("Kids or Spanish adult product not found");
+
+  const enKidsIds = new Set([en.id, ...parseJsonArray<TriggerProduct>(mapC.triggerProducts).map((p) => p.id)]);
+  const enKidsBagRow = mapC.steps.find((s) => s.offerType === "product" && enKidsIds.has(s.productId));
+  const enAdultRow = mapD.steps.find((s) => s.offerType === "product" && !enKidsIds.has(s.productId));
+  if (!enKidsBagRow || !enAdultRow) throw new Error("Map C / Map D don't have the kids bag / adult offers this test copies.");
+
+  // "Adults already in the order": every variant of every adult product (EN, new EN, ES), plus Map D's list.
+  const adultVariants = new Map<string, string>();
+  for (const v of parseJsonArray<TriggerProduct>(mapD.excludeVariants)) adultVariants.set(v.id, v.title);
+  for (const h of ADULT_HANDLES) {
+    const p = h === ES_ADULT ? esAdult : await productByHandle(admin, h);
+    for (const v of p?.variants.nodes || []) if (!adultVariants.has(v.id)) adultVariants.set(v.id, `${p!.title} · ${v.title}`);
+  }
+  const adultList = [...adultVariants].map(([id, title]) => ({ id, title }));
+
+  // Offer 2s, per language.
+  const enKidsBag: OfferInput = { ...offerRowToInput(enKidsBagRow), showWhen: "declined", skipIfInOrder: false };
+  const enAdult: OfferInput = { ...offerRowToInput(enAdultRow), showWhen: "always", skipIfInOrder: true };
+  const esBag = es.variants.nodes.find((v) => /adicional|add-on/i.test(v.title)) || es.variants.nodes.find((v) => /^1\s*niñ/i.test(v.title));
+  const esAdultVariant = esAdult.variants.nodes.find((v) => /^1\s*adulto$/i.test(v.title.trim())) || esAdult.variants.nodes[0];
+  if (!esBag || !esAdultVariant) throw new Error("Spanish kids bag / adult variant not found");
+  const esKidsBag: OfferInput = {
+    offerType: "product",
+    showWhen: "declined",
+    skipIfInOrder: false,
+    showShippingNote: enKidsBag.showShippingNote,
+    productId: es.id,
+    variantId: esBag.id,
+    productTitle: es.title,
+    variantTitle: esBag.title,
+    imageUrl: es.featuredMedia?.preview?.image?.url || null,
+    variantPrice: esBag.price,
+    compareAtPrice: "39.99",
+    discountPercent: Number(esBag.price) > KIDS_BAG_PRICE ? pct(KIDS_BAG_PRICE, Number(esBag.price)) : 0,
+    discountTitle: ES_KIDS_BAG.discount,
+    maxQuantity: 1,
+    fixedQuantity: 0,
+    badgeText: ES_KIDS_BAG.badge,
+    headline: ES_KIDS_BAG.headline,
+    subheadline: ES_KIDS_BAG.sub,
+    bullets: ES_KIDS_BAG.bullets,
+    guaranteeText: ES_KIDS_BAG.guarantee,
+    acceptLabel: ES_KIDS_BAG.accept,
+    declineLabel: ES_KIDS_BAG.decline,
+  };
+  const esAdultOffer: OfferInput = {
+    offerType: "product",
+    showWhen: "always",
+    skipIfInOrder: true,
+    showShippingNote: enAdult.showShippingNote,
+    productId: esAdult.id,
+    variantId: esAdultVariant.id,
+    productTitle: esAdult.title,
+    variantTitle: esAdultVariant.title,
+    imageUrl: esAdult.featuredMedia?.preview?.image?.url || enAdult.imageUrl || null,
+    variantPrice: esAdultVariant.price,
+    compareAtPrice: "39.99",
+    discountPercent: pct(ADULT_OFFER_PRICE, Number(esAdultVariant.price)),
+    discountTitle: ES_ADULTS.discount,
+    maxQuantity: 1,
+    fixedQuantity: 0,
+    badgeText: ES_ADULTS.badge,
+    headline: ES_ADULTS.headline,
+    subheadline: ES_ADULTS.sub,
+    bullets: ES_ADULTS.bullets,
+    guaranteeText: ES_ADULTS.guarantee,
+    acceptLabel: ES_ADULTS.accept,
+    declineLabel: ES_ADULTS.decline,
+  };
 
   const funnelsByGroup: Record<string, string[]> = { A: [], B: [] };
   for (const lang of ["en", "es"] as const) {
-    const p = await productByHandle(admin, PAGES[lang]);
-    if (!p) throw new Error(`Product ${PAGES[lang]} not found`);
+    const p = lang === "en" ? en : es;
     // The 1-bag subscription variant: "1 Kid (1 Bag)" / "1 Niño (1 Bolsa)". Used for the upsell line and the box.
-    const bag = p.variants.nodes.find((v) => /^1\s*(kid|niñ)/i.test(v.title) && !/one-time/i.test(v.title));
+    const bag = p.variants.nodes.find((v) => /^1\s*(kid|niñ)/i.test(v.title) && !/one-time|única/i.test(v.title));
     if (!bag) throw new Error(`No 1-bag variant on ${p.title}`);
     const base = Number(bag.price);
-    const c = COPY[lang];
+    const c = THREE_MONTH[lang];
+    const trigger =
+      lang === "en" ? parseJsonArray<TriggerProduct>(mapC.triggerProducts) : [{ id: es.id, title: es.title }];
     for (const g of GROUPS) {
       const unit = `$${g.unit.toFixed(2)}`;
       const fill = (t: string) => t.replace(/\{unit\}/g, unit);
-      const step: OfferInput = {
+      const threeMonth: OfferInput = {
         offerType: "product",
         showWhen: "always",
         skipIfInOrder: false,
@@ -83,7 +249,7 @@ export async function createKidsThreeMonthTest(shop: string, admin: Admin) {
         imageUrl: p.featuredMedia?.preview?.image?.url || null,
         variantPrice: bag.price,
         compareAtPrice: "39.99",
-        discountPercent: Math.round((1 - g.unit / base) * 1000000) / 10000,
+        discountPercent: pct(g.unit, base),
         discountTitle: c.discount,
         maxQuantity: 1,
         fixedQuantity: 0,
@@ -101,19 +267,30 @@ export async function createKidsThreeMonthTest(shop: string, admin: Admin) {
         renewalUnitsPerKid: 3,
         renewalIntervalDays: 84,
       };
-      const f = await createFunnel(shop, {
-        name: `A/B ${KIDS_TEST_KEY} · group ${g.key} · ${lang.toUpperCase()} · ${unit}/bag`,
+      const common = {
         enabled: false,
         priority: 0,
-        triggerType: "products",
-        triggerProducts: [{ id: p.id, title: p.title }],
-        buyerType: "subscriber",
-        includeVariants: [],
-        excludeVariants: [],
+        triggerType: "products" as const,
+        triggerProducts: trigger,
+        buyerType: "subscriber" as const,
         timerMinutes: 10,
-        steps: [step],
+      };
+      // Path 1 first: it's the narrower one (adults in the order).
+      const p1 = await createFunnel(shop, {
+        ...common,
+        name: `A/B ${KIDS_TEST_KEY} · ${g.key} · ${lang.toUpperCase()} · Path 1 (adults at checkout) · ${unit}/bag`,
+        includeVariants: adultList,
+        excludeVariants: [],
+        steps: [threeMonth, lang === "en" ? enKidsBag : esKidsBag],
       });
-      funnelsByGroup[g.key].push(f.id);
+      const p2 = await createFunnel(shop, {
+        ...common,
+        name: `A/B ${KIDS_TEST_KEY} · ${g.key} · ${lang.toUpperCase()} · Path 2 (no adults) · ${unit}/bag`,
+        includeVariants: [],
+        excludeVariants: adultList,
+        steps: [threeMonth, lang === "en" ? enAdult : esAdultOffer],
+      });
+      funnelsByGroup[g.key].push(p1.id, p2.id);
     }
   }
   const exp = await createExperiment(shop, {
@@ -123,7 +300,9 @@ export async function createKidsThreeMonthTest(shop: string, admin: Admin) {
     pages: [PAGES.en, PAGES.es],
     trafficPercent: 100,
     notes:
-      "Same ad URLs. Both groups: +2 bags per kid in the first order, then 3 bags per kid every 84 days at the group's per-bag price for good. Decline = normal 28-day sub. Read results once both groups have enough orders (agree the number up front).",
+      "A/B only on offer 1 (3-month box: +2 bags per kid now, then 3 bags per kid every 84 days at the group's per-bag price for good). " +
+      "Offer 2 is the same for both groups: Path 1 (adults added at checkout) = 1 more kids bag if they declined offer 1; " +
+      "Path 2 (no adults) = Adult Gummies upsell either way. Then the Thank you page survey. EN + ES.",
     variants: GROUPS.map((g) => ({ key: g.key, name: `$${g.unit.toFixed(2)} per bag`, weight: 50, funnelIds: funnelsByGroup[g.key] })),
   });
   return { id: exp.id, created: true };

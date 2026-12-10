@@ -1,5 +1,5 @@
 import prisma from "../db.server";
-import { kidsInTitle } from "./postPurchase.shared";
+import { kidsInTitle, parseJsonArray } from "./postPurchase.shared";
 import {
   RechargeError,
   customerSubscriptions,
@@ -33,6 +33,7 @@ type Row = Awaited<ReturnType<typeof prisma.subSwitchRequest.findFirstOrThrow>>;
 
 interface Snapshot {
   subscriptionId: number;
+  productId?: string;
   variantId: string;
   variantTitle?: string | null;
   quantity: number;
@@ -65,11 +66,14 @@ async function handlePending(row: Row) {
   const customer = await findCustomerByShopifyId(numId(row.customerId));
   if (!customer) return retryOrFail(row, "Customer not in Recharge yet");
   const subs = await customerSubscriptions(customer.id);
-  const product = numId(offer.productId);
+  // The kids product the subscriber is on can be the offer's product or another one the funnel triggers on
+  // (e.g. the "(old)" kids product): match any of them, and move the subscription to the offer's product.
+  const funnel = await prisma.postPurchaseFunnel.findUnique({ where: { id: offer.funnelId }, select: { triggerProducts: true } });
+  const products = new Set([numId(offer.productId), ...parseJsonArray<{ id: string }>(funnel?.triggerProducts).map((p) => numId(p.id))]);
   const since = row.createdAt.getTime() - 3 * 86400000;
-  // The subscription this order started: same product, created around the order. Newest first.
+  // The subscription this order started: one of those products, created around the order. Newest first.
   const sub = subs
-    .filter((s) => numId(s.external_product_id?.ecommerce) === product && new Date(s.created_at).getTime() >= since)
+    .filter((s) => products.has(numId(s.external_product_id?.ecommerce)) && new Date(s.created_at).getTime() >= since)
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())[0];
   if (!sub) return retryOrFail(row, "Recharge hasn't created the subscription for this order yet");
 
@@ -78,6 +82,7 @@ async function handlePending(row: Row) {
   const units = row.renewalUnitsPerKid * kids;
   const snapshot: Snapshot = {
     subscriptionId: sub.id,
+    productId: numId(sub.external_product_id?.ecommerce),
     variantId: numId(sub.external_variant_id?.ecommerce),
     variantTitle: sub.variant_title || null,
     quantity: Number(sub.quantity) || 1,
@@ -89,7 +94,9 @@ async function handlePending(row: Row) {
   // Save the "before" first: if the update half-fails, a revert still knows what to go back to.
   await update(row.id, { snapshot: JSON.stringify(snapshot), rechargeCustomerId: String(customer.id), rechargeSubscriptionId: String(sub.id), kids });
 
+  const offerProduct = numId(offer.productId);
   await updateSubscription(sub.id, {
+    ...(snapshot.productId !== offerProduct ? { productId: offerProduct } : {}),
     variantId: row.renewalVariantId,
     quantity: units,
     price: row.renewalUnitPrice,
@@ -120,6 +127,7 @@ async function handleReverting(row: Row) {
     return update(row.id, { status: "reverted", detail: `Subscription ${sub?.status || "missing"}: nothing to undo` });
   }
   await updateSubscription(snap.subscriptionId, {
+    ...(snap.productId ? { productId: snap.productId } : {}),
     variantId: snap.variantId,
     variantTitle: snap.variantTitle,
     quantity: snap.quantity,

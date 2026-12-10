@@ -24,7 +24,7 @@ import {
 import { TitleBar } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
 import { getSurvey, saveSurvey, surveyForEditor, surveyResults, validateSurvey, type SurveyInput } from "../models/survey.server";
-import { MAX_QUESTIONS, type Localized, type QuestionType, type SurveyQuestion } from "../lib/survey.shared";
+import { DEFAULT_QUESTIONS, MAX_QUESTIONS, type Localized, type QuestionType, type SurveyQuestion } from "../lib/survey.shared";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
@@ -258,6 +258,13 @@ export default function SurveyPage() {
                       }
                     >
                       Add question
+                    </Button>
+                  </InlineStack>
+                )}
+                {JSON.stringify(s.questions) !== JSON.stringify(DEFAULT_QUESTIONS) && (
+                  <InlineStack>
+                    <Button variant="plain" onClick={() => setS({ ...s, questions: JSON.parse(JSON.stringify(DEFAULT_QUESTIONS)) })}>
+                      Replace with the 6 approved questions (then Save)
                     </Button>
                   </InlineStack>
                 )}

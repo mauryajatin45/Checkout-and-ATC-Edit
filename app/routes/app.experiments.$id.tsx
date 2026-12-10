@@ -40,7 +40,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
   const funnels = (await listFunnels(session.shop)).map((f) => ({ id: f.id, name: f.name, enabled: f.enabled }));
   if (params.id === "new") {
-    return json({ isNew: true, experiment: null, report: null, funnels, switches: null, rechargeReady: rechargeConfigured(), shop: session.shop });
+    return json({ isNew: true, experiment: null, report: null, steps: [], funnels, switches: null, rechargeReady: rechargeConfigured(), shop: session.shop });
   }
   const experiment = await getExperiment(session.shop, params.id!);
   if (!experiment) throw redirect("/app/experiments");
@@ -61,6 +61,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
       variants: experiment.variants.map((v) => ({ key: v.key, name: v.name, weight: v.weight, funnelIds: parseJsonArray<string>(v.funnelIds) })),
     },
     report: report?.groups || [],
+    steps: report?.steps || [],
     funnels,
     switches,
     rechargeReady: rechargeConfigured(),
@@ -209,8 +210,27 @@ export default function ExperimentPage() {
                   ))}
                   <Text as="p" tone="subdued" variant="bodySm">
                     Visitors: first visit to a test page (one per browser). Orders: placed with a test group on the cart, cancelled orders excluded.
-                    Upsell take: accepted / offers shown. Rev. / visitor: (order revenue + upsell revenue) / visitors.
+                    Upsell take: accepted / shown for offer 1 (the offer under test). Upsell rev.: every post-purchase offer. Rev. / visitor: (order revenue + upsell revenue) / visitors.
                   </Text>
+                  {((data as any).steps || []).length > 0 && (
+                    <BlockStack gap="200">
+                      <Text as="h3" variant="headingSm">Take rate per step and path (EN + ES)</Text>
+                      <DataTable
+                        columnContentTypes={["text", "text", "text", "numeric", "numeric", "numeric", "numeric", "numeric"]}
+                        headings={["Path", "Step", "Group", "Shown", "Accepted", "Declined", "Take rate", "Revenue"]}
+                        rows={((data as any).steps as any[]).map((r) => [
+                          r.path,
+                          `${r.step} · ${r.offer}`,
+                          r.group,
+                          r.views,
+                          r.accepts,
+                          r.declines,
+                          `${r.takeRate}%`,
+                          `$${r.revenue.toFixed(2)}`,
+                        ])}
+                      />
+                    </BlockStack>
+                  )}
                 </BlockStack>
               </Card>
             )}

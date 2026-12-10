@@ -45,13 +45,13 @@ export const DEFAULT_COPY: Record<"en" | "es", SurveyCopy> = {
   },
 };
 
-/** Starter questions until the client sends theirs: why they bought and what made them buy. */
+/** The 6 questions Zee approved (Dec 2026). */
 export const DEFAULT_QUESTIONS: SurveyQuestion[] = [
   {
     id: "source",
     type: "single",
     required: true,
-    label: { en: "How did you first hear about us?", es: "¿Cómo nos conociste?" },
+    label: { en: "How did you first hear about Zoyava?", es: "¿Cómo conociste Zoyava?" },
     options: [
       { en: "Facebook / Instagram", es: "Facebook / Instagram" },
       { en: "TikTok", es: "TikTok" },
@@ -62,20 +62,57 @@ export const DEFAULT_QUESTIONS: SurveyQuestion[] = [
     allowOther: true,
   },
   {
-    id: "why",
-    type: "multi",
+    id: "main_reason",
+    type: "single",
     required: true,
-    label: { en: "What made you buy today?", es: "¿Qué te hizo comprar hoy?" },
+    label: { en: "What's the main reason you're giving Zoyava to your family?", es: "¿Cuál es la razón principal por la que le das Zoyava a tu familia?" },
     options: [
       { en: "Worried about toxins / heavy metals", es: "Preocupación por toxinas / metales pesados" },
-      { en: "Kids' focus or mood", es: "Concentración o ánimo de los niños" },
+      { en: "Focus or mood", es: "Concentración o ánimo" },
       { en: "Sleep", es: "Sueño" },
       { en: "Digestion / gut health", es: "Digestión / salud intestinal" },
       { en: "Immune support", es: "Defensas" },
-      { en: "The discount", es: "El descuento" },
-      { en: "Reviews from other parents", es: "Reseñas de otros padres" },
+      { en: "General wellness", es: "Bienestar general" },
     ],
     allowOther: true,
+  },
+  {
+    id: "buy_today",
+    type: "single",
+    required: true,
+    label: { en: "What made you buy today?", es: "¿Qué te hizo comprar hoy?" },
+    options: [
+      { en: "The holiday sale / discount", es: "La oferta de fiestas / el descuento" },
+      { en: "Reviews from other parents", es: "Reseñas de otros padres" },
+      { en: "The 60-day money-back guarantee", es: "La garantía de devolución de 60 días" },
+      { en: "A recommendation (doctor, friend, creator)", es: "Una recomendación (médico, amigo, creador)" },
+      { en: "I was finally ready to try it", es: "Por fin me decidí a probarlo" },
+    ],
+    allowOther: true,
+  },
+  {
+    id: "kids_ages",
+    type: "multi",
+    required: false,
+    label: { en: "How old are the kids taking it?", es: "¿Qué edad tienen los niños que lo toman?" },
+    options: [
+      { en: "3–5", es: "3–5" },
+      { en: "6–8", es: "6–8" },
+      { en: "9–12", es: "9–12" },
+      { en: "13+", es: "13+" },
+    ],
+  },
+  {
+    id: "consider_time",
+    type: "single",
+    required: false,
+    label: { en: "How long did you think about it before buying?", es: "¿Cuánto tiempo lo pensaste antes de comprar?" },
+    options: [
+      { en: "Bought the same day I found it", es: "Lo compré el mismo día que lo encontré" },
+      { en: "A few days", es: "Unos días" },
+      { en: "1–2 weeks", es: "1–2 semanas" },
+      { en: "A month or more", es: "Un mes o más" },
+    ],
   },
   {
     id: "almost_stopped",
