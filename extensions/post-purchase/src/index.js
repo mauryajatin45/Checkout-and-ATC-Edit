@@ -533,7 +533,10 @@ class OfferPage {
     // Crossed-out price: the merchant's "compare at" if set (scaled into the customer's currency), else the regular price.
     const shopUnit = line ? Number(line.priceSet.shopMoney.amount) : 0;
     const rate = shopUnit > 0 ? unit / shopUnit : 1;
-    const compareUnit = Math.max(Number(step.compareAtPrice || 0) * rate, regularUnit);
+    // Per-kids crossed-out price (the buyer's own renewal price per bag), else the step's compare-at.
+    const byKids = String(step.compareAtByKids || "").split(",").map(Number).filter((n) => n > 0);
+    const compareBase = byKids.length ? byKids[Math.min(Math.max(1, this.kids), byKids.length) - 1] : Number(step.compareAtPrice || 0);
+    const compareUnit = byKids.length ? compareBase * rate : Math.max(compareBase * rate, regularUnit);
     const shipping = (calc ? calc.addedShippingLines : []).reduce((a, s) => a + Number(s.priceSet.presentmentMoney.amount), 0);
     const taxes = (calc ? calc.addedTaxLines : []).reduce((a, t) => a + Number(t.priceSet.presentmentMoney.amount), 0);
     const total = calc ? Number(calc.totalOutstandingSet.presentmentMoney.amount) : 0;
@@ -559,6 +562,7 @@ class OfferPage {
       .replace(/\{price\}/g, this.money(p.total, p.cur))
       .replace(/\{save\}/g, this.money(p.save, p.cur))
       .replace(/\{regular\}/g, this.money(p.compareTotal, p.cur))
+      .replace(/\{regularunit\}/g, this.money(this.qty ? p.compareTotal / this.qty : 0, p.cur))
       .replace(/\{subtotal\}/g, this.money(p.lineTotal, p.cur))
       .replace(/\{kids\}/g, String(Math.max(1, this.kids)))
       .replace(/\{qty\}/g, String(this.qty))

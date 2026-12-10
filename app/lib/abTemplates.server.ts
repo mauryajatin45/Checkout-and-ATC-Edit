@@ -32,6 +32,8 @@ const GROUPS = [
 // Same offer price as the English adult upsell ($17.99, crossed-out $39.99).
 const ADULT_OFFER_PRICE = 17.99;
 const KIDS_BAG_PRICE = 14.99;
+// Renewal price per bag today (Shopify, Dec 2026): 1 kid $39.99 … 5 kids $33.00.
+const RENEWAL_PRICE_BY_KIDS = "39.99,37.99,34.99,34.00,33.00";
 
 type Admin = { graphql: (q: string, o?: any) => Promise<Response> };
 interface Product {
@@ -56,8 +58,8 @@ const THREE_MONTH = {
   en: {
     badge: "ONE-TIME OFFER",
     headline: "Your next {qty} bags: {subtotal} instead of {regular}",
-    sub: "Get months 2 & 3 now for {unit} a bag instead of $39.99, added to this order ({kids} kid(s) × 2) and shipped in the same box. Your subscription then becomes a 3-month box at this same price.",
-    bullets: ["Only {unit} per bag (regular $39.99)", "Ships with today's order, in the same box", "Keeps {unit} per bag on every 3-month box", "Change, skip or cancel anytime"],
+    sub: "Get months 2 & 3 now for {unit} a bag instead of {regularunit}, added to this order ({kids} kid(s) × 2) and shipped in the same box. Your subscription then becomes a 3-month box at this same price.",
+    bullets: ["Only {unit} per bag (your regular price {regularunit})", "Ships with today's order, in the same box", "Keeps {unit} per bag on every 3-month box", "Change, skip or cancel anytime"],
     accept: "Yes, add {qty} bags · {price}",
     decline: "No thanks, keep my monthly delivery",
     guarantee: "One-click checkout. You're charged the total shown, on the payment method used for this order. Covered by our 60-day money-back guarantee.",
@@ -66,8 +68,8 @@ const THREE_MONTH = {
   es: {
     badge: "OFERTA ÚNICA",
     headline: "Tus próximas {qty} bolsas: {subtotal} en vez de {regular}",
-    sub: "Llévate los meses 2 y 3 ahora a {unit} la bolsa en vez de $39.99, agregados a este pedido ({kids} niño(s) × 2) en la misma caja. Tu suscripción pasa a ser una caja de 3 meses a este mismo precio.",
-    bullets: ["Solo {unit} por bolsa (normal $39.99)", "Se envía con tu pedido de hoy, en la misma caja", "Mantienes {unit} por bolsa en cada caja de 3 meses", "Cámbiala, sáltala o cancélala cuando quieras"],
+    sub: "Llévate los meses 2 y 3 ahora a {unit} la bolsa en vez de {regularunit}, agregados a este pedido ({kids} niño(s) × 2) en la misma caja. Tu suscripción pasa a ser una caja de 3 meses a este mismo precio.",
+    bullets: ["Solo {unit} por bolsa (tu precio normal {regularunit})", "Se envía con tu pedido de hoy, en la misma caja", "Mantienes {unit} por bolsa en cada caja de 3 meses", "Cámbiala, sáltala o cancélala cuando quieras"],
     accept: "Sí, agregar {qty} bolsas · {price}",
     decline: "No gracias, sigo con mi entrega mensual",
     guarantee: "Pago con un clic. Se cobra el total mostrado al método de pago de este pedido. Cubierto por nuestra garantía de devolución de 60 días.",
@@ -266,6 +268,8 @@ export async function createKidsThreeMonthTest(shop: string, admin: Admin, opts:
         renewalUnitPrice: g.unit.toFixed(2),
         renewalUnitsPerKid: 3,
         renewalIntervalDays: 84,
+        // The buyer's own renewal price per bag by kids in the order (1..5 kids): the crossed-out price.
+        compareAtByKids: RENEWAL_PRICE_BY_KIDS,
       };
       const common = {
         enabled: false,

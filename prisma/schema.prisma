@@ -245,6 +245,9 @@ model PostPurchaseOffer {
   renewalUnitPrice    String?
   renewalUnitsPerKid  Int             @default(3)
   renewalIntervalDays Int             @default(84)
+  // Crossed-out price per item by kids in the order ("39.99,37.99,34.99,34.00,33.00" = 1..5 kids): the buyer's own
+  // renewal price. Empty = compareAtPrice.
+  compareAtByKids     String?
   events          PostPurchaseEvent[]
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @updatedAt
@@ -506,6 +509,10 @@ model ExperimentOrder {
   // Successful payment charges on the order (first payment + each paid post-purchase upsell)
   charges      Int      @default(1)
   upsellDeclines Int    @default(0)
+  // Subscription order (first subscription order or renewal): pays the subscription app fee
+  subscription Boolean  @default(false)
+  // Paid with Shop Pay Installments (higher processor %)
+  installments Boolean  @default(false)
   // Internal / test orders are kept but left out of every number
   excluded     Boolean  @default(false)
   createdAt    DateTime @default(now())
@@ -551,6 +558,15 @@ model ExperimentCosts {
   feePercent       Float    @default(0)
   feeFixed         Float    @default(0)
   chargebackFee    Float    @default(0)
+  // ShipFusion style: pick/pack per item (first / each extra bag), insert per order, postage tiers "maxBags:price,..."
+  pickFirst        Float    @default(0)
+  pickExtra        Float    @default(0)
+  insertPerOrder   Float    @default(0)
+  postageTiers     String?  @db.Text
+  // Shop Pay Installments fee % (fixed fee is feeFixed); subscription app fee on subscription orders (Recharge)
+  installmentsPercent Float @default(0)
+  subFeePercent    Float    @default(0)
+  subFeeFixed      Float    @default(0)
   // Orders from these emails / with these tags are internal or test orders (comma separated)
   internalEmails   String?  @db.Text
   internalTags     String?  @db.Text

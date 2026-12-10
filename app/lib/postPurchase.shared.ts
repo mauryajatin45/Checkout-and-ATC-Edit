@@ -51,6 +51,19 @@ export interface OfferInput {
   renewalUnitPrice?: string | null;
   renewalUnitsPerKid?: number;
   renewalIntervalDays?: number;
+  /** Crossed-out price per item by kids in the order, "39.99,37.99,34.99,34.00,33.00" (1..5 kids). */
+  compareAtByKids?: string | null;
+}
+
+/** "39.99, 37.99 ,34.99" -> "39.99,37.99,34.99" (max 5 prices); empty when nothing valid. */
+export function cleanPriceList(v: unknown): string | null {
+  const list = String(v || "")
+    .split(/[,\s]+/)
+    .map((x) => Number(x.replace(/[$]/g, "")))
+    .filter((n) => Number.isFinite(n) && n > 0)
+    .slice(0, 5)
+    .map((n) => n.toFixed(2));
+  return list.length ? list.join(",") : null;
 }
 
 /** Kids in an order line, from its variant title ("2 Kids (2 Bags)", "3 Niños (3 Bolsas)"). 0 = not a kids pack. */

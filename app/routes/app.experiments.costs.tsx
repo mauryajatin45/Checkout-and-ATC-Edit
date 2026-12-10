@@ -10,10 +10,14 @@ import prisma from "../db.server";
 const FIELDS = [
   { key: "kidsBagCogs", label: "Landed cost per kids bag", prefix: "$", help: "Manufacturing + freight + duty." },
   { key: "adultBagCogs", label: "Landed cost per adult bag", prefix: "$", help: "" },
-  { key: "shipPerOrder", label: "Ship + 3PL per order", prefix: "$", help: "Pick/pack + postage for a 1-bag order." },
-  { key: "shipPerExtraBag", label: "Extra per added bag", prefix: "$", help: "Weight difference + extra pick per bag in the same box." },
-  { key: "feePercent", label: "Payment fee", suffix: "%", help: "Processor % of each charge." },
-  { key: "feeFixed", label: "Fixed fee per charge", prefix: "$", help: "Each post-purchase upsell is its own charge." },
+  { key: "pickFirst", label: "Pick/pack, first item", prefix: "$", help: "3PL fee for the first bag in an order." },
+  { key: "pickExtra", label: "Pick/pack, each extra item", prefix: "$", help: "Each additional bag in the same box." },
+  { key: "insertPerOrder", label: "Insert per order", prefix: "$", help: "" },
+  { key: "feePercent", label: "Payment processor %", suffix: "%", help: "Shopify Payments, per charge." },
+  { key: "feeFixed", label: "Processor fixed fee per charge", prefix: "$", help: "Each post-purchase upsell is its own charge." },
+  { key: "installmentsPercent", label: "Shop Pay Installments %", suffix: "%", help: "Used instead of the processor % on installment orders." },
+  { key: "subFeePercent", label: "Subscription app %", suffix: "%", help: "Recharge, on subscription orders (first + renewals)." },
+  { key: "subFeeFixed", label: "Subscription app fixed fee", prefix: "$", help: "Per subscription order." },
   { key: "chargebackFee", label: "Chargeback fee", prefix: "$", help: "Added to the disputed amount." },
 ] as const;
 
@@ -31,6 +35,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     const v = Number(form.get(f.key));
     data[f.key] = Number.isFinite(v) && v >= 0 ? v : 0;
   }
+  data.postageTiers = String(form.get("postageTiers") || "").slice(0, 500) || null;
   data.internalEmails = String(form.get("internalEmails") || "").slice(0, 4000) || null;
   data.internalTags = String(form.get("internalTags") || "").slice(0, 1000) || null;
   await prisma.experimentCosts.upsert({ where: { shop: session.shop }, create: { shop: session.shop, ...data }, update: data });
@@ -45,6 +50,7 @@ export default function Costs() {
   const [values, setValues] = useState<Record<string, string>>(
     Object.fromEntries(FIELDS.map((f) => [f.key, costs ? String((costs as any)[f.key] ?? "") : ""])),
   );
+  const [tiers, setTiers] = useState((costs as any)?.postageTiers || "");
   const [emails, setEmails] = useState(costs?.internalEmails || "");
   const [tags, setTags] = useState(costs?.internalTags || "test, internal");
   useEffect(() => {
@@ -53,6 +59,7 @@ export default function Costs() {
   const save = () => {
     const fd = new FormData();
     for (const [k, v] of Object.entries(values)) fd.append(k, v);
+    fd.append("postageTiers", tiers);
     fd.append("internalEmails", emails);
     fd.append("internalTags", tags);
     submit(fd, { method: "post" });
@@ -65,7 +72,7 @@ export default function Costs() {
           <Card>
             <BlockStack gap="400">
               <Text as="p" tone="subdued">
-                Used by every A/B test report: contribution = net revenue − refunds − chargebacks − COGS − ship + 3PL − payment fees. Changes apply to past orders too (the report recalculates).
+                Used by every A/B test report: contribution = net revenue − refunds − chargebacks − COGS − pick/pack, insert and postage − processor and subscription app fees. Changes apply to past orders too (the report recalculates).
               </Text>
               <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
                 {FIELDS.map((f) => (
@@ -82,6 +89,14 @@ export default function Costs() {
                   />
                 ))}
               </InlineGrid>
+              <TextField
+                label="Postage by bags in the box"
+                value={tiers}
+                onChange={setTiers}
+                placeholder="1:4.40, 3:5.71, 5:5.82"
+                helpText="Up to N bags : postage. E.g. 1:4.40, 3:5.71, 5:5.82 = 1 bag $4.40, 2–3 bags $5.71, 4–5 bags $5.82 (more uses the last)."
+                autoComplete="off"
+              />
             </BlockStack>
           </Card>
         </Layout.Section>
