@@ -27,6 +27,40 @@ export interface Costs {
   feePercent: number;
   feeFixed: number;
   chargebackFee: number;
+  pickFirst?: number;
+  pickExtra?: number;
+  insertPerOrder?: number;
+  postageTiers?: string | null;
+  installmentsPercent?: number;
+  subFeePercent?: number;
+  subFeeFixed?: number;
+}
+
+const NO_COSTS: Costs = { kidsBagCogs: 0, adultBagCogs: 0, shipPerOrder: 0, shipPerExtraBag: 0, feePercent: 0, feeFixed: 0, chargebackFee: 0 };
+
+/** "1:4.40, 3:5.71, 5:5.82" -> [[1,4.40],[3,5.71],[5,5.82]] (up to N bags costs P; more than the last tier uses the last). */
+export function parseTiers(raw?: string | null): Array<[number, number]> {
+  return String(raw || "")
+    .split(/[,\n]/)
+    .map((p) => p.split(":").map((x) => Number(String(x).replace(/[$\s]/g, ""))))
+    .filter((t) => t.length === 2 && t[0] > 0 && t[1] >= 0)
+    .map((t) => [t[0], t[1]] as [number, number])
+    .sort((a, b) => a[0] - b[0]);
+}
+
+export function postageFor(bags: number, tiers: Array<[number, number]>) {
+  if (!tiers.length || bags <= 0) return 0;
+  return (tiers.find((t) => bags <= t[0]) || tiers[tiers.length - 1])[1];
+}
+
+/** Ship + 3PL for an order: ShipFusion style (pick/pack per item + insert + postage tier), else per order + per extra bag. */
+export function shipCost(bags: number, c: Costs) {
+  if (bags <= 0) return 0;
+  const tiers = parseTiers(c.postageTiers);
+  if (tiers.length || c.pickFirst) {
+    return (c.pickFirst || 0) + Math.max(0, bags - 1) * (c.pickExtra || 0) + (c.insertPerOrder || 0) + postageFor(bags, tiers);
+  }
+  return c.shipPerOrder + Math.max(0, bags - 1) * c.shipPerExtraBag;
 }
 
 export async function getCosts(shop: string) {
@@ -34,7 +68,7 @@ export async function getCosts(shop: string) {
 }
 
 export function costsConfigured(c: Costs | null | undefined) {
-  return !!c && (c.kidsBagCogs > 0 || c.shipPerOrder > 0 || c.feePercent > 0);
+  return !!c && (c.kidsBagCogs > 0 || c.shipPerOrder > 0 || !!c.pickFirst || c.feePercent > 0);
 }
 
 type OrderRow = Awaited<ReturnType<typeof prisma.experimentOrder.findMany>>[number];
@@ -43,8 +77,11 @@ export function orderContribution(o: OrderRow, c: Costs) {
   const shipped = !o.cancelled;
   const bags = o.kidsBags + o.adultBags;
   const cogs = shipped ? o.kidsBags * c.kidsBagCogs + o.adultBags * c.adultBagCogs : 0;
-  const ship = shipped && bags > 0 ? c.shipPerOrder + Math.max(0, bags - 1) * c.shipPerExtraBag : 0;
-  const fees = (o.total * c.feePercent) / 100 + c.feeFixed * Math.max(1, o.charges);
+  const ship = shipped ? shipCost(bags, c) : 0;
+  const pct = (o as any).installments && c.installmentsPercent ? c.installmentsPercent : c.feePercent;
+  const processor = (o.total * pct) / 100 + c.feeFixed * Math.max(1, o.charges);
+  const subApp = (o as any).subscription ? (o.total * (c.subFeePercent || 0)) / 100 + (c.subFeeFixed || 0) : 0;
+  const fees = processor + subApp;
   const taxShare = o.total > 0 ? o.netRevenue / o.total : 1;
   const refunds = o.refunded * taxShare;
   const cb = o.chargeback > 0 ? o.chargeback + c.chargebackFee : 0;
@@ -65,7 +102,7 @@ export async function contributionReport(shop: string, experimentId: string) {
   const exp = await prisma.experiment.findFirst({ where: { id: experimentId, shop }, include: { variants: { orderBy: { position: "asc" } } } });
   if (!exp) return null;
   const costsRow = await getCosts(shop);
-  const costs: Costs = costsRow || { kidsBagCogs: 0, adultBagCogs: 0, shipPerOrder: 0, shipPerExtraBag: 0, feePercent: 0, feeFixed: 0, chargebackFee: 0 };
+  const costs: Costs = costsRow || NO_COSTS;
   const arms = exp.variants.map((v) => v.key);
   const control = arms[0];
   const now = Date.now();
@@ -317,7 +354,7 @@ export async function contributionCsv(shop: string, experimentId: string) {
   const exp = await prisma.experiment.findFirst({ where: { id: experimentId, shop } });
   if (!exp) return "";
   const costsRow = await getCosts(shop);
-  const costs: Costs = costsRow || { kidsBagCogs: 0, adultBagCogs: 0, shipPerOrder: 0, shipPerExtraBag: 0, feePercent: 0, feeFixed: 0, chargebackFee: 0 };
+  const costs: Costs = costsRow || NO_COSTS;
   const [orders, visitors] = await Promise.all([
     prisma.experimentOrder.findMany({ where: { experimentId: exp.id }, orderBy: { createdAt: "asc" } }),
     prisma.experimentVisitor.findMany({ where: { experimentId: exp.id } }),

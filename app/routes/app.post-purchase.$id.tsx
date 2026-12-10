@@ -143,6 +143,7 @@ export function fillTokens(
 ) {
   return String(text || "")
     .replace(/\{regular\}/g, fmt(v.regular ?? v.price + v.save))
+    .replace(/\{regularunit\}/g, fmt((v.regular ?? v.price + v.save) / (v.qty || 1)))
     .replace(/\{subtotal\}/g, fmt(v.price))
     .replace(/\{qty\}/g, String(v.qty ?? 1))
     .replace(/\{kids\}/g, String(v.kids ?? 1))
@@ -336,6 +337,7 @@ export default function PostPurchaseEditor() {
         renewalUnitPrice: s.renewalUnitPrice,
         renewalUnitsPerKid: Number(s.renewalUnitsPerKid) || 3,
         renewalIntervalDays: Number(s.renewalIntervalDays) || 84,
+        compareAtByKids: s.compareAtByKids || null,
       })),
     };
     const fd = new FormData();
@@ -784,6 +786,16 @@ function StepEditor(props: {
           />
         </InlineGrid>
       )}
+      {Number(s.quantityPerKid) > 0 && (
+        <TextField
+          label="Crossed-out price per item by kids in the order"
+          value={s.compareAtByKids || ""}
+          onChange={(v) => onChange({ compareAtByKids: v })}
+          placeholder="39.99, 37.99, 34.99, 34.00, 33.00"
+          helpText="1 kid, 2 kids … 5 kids: the buyer's own renewal price per bag. Empty = the crossed-out price above for everyone."
+          autoComplete="off"
+        />
+      )}
       <Checkbox
         label="Skip this offer if the order already contains this product"
         checked={!!s.skipIfInOrder}
@@ -800,7 +812,7 @@ function StepEditor(props: {
       <BlockStack gap="100">
         <Text as="h3" variant="headingSm">Copy</Text>
         <Text as="p" variant="bodySm" tone="subdued">
-          You can use {"{product}"}, {"{percent}"}, {"{price}"} (total charged), {"{subtotal}"} (items), {"{regular}"} (crossed-out total), {"{save}"}, {"{unit}"} (per item), {"{qty}"} and {"{kids}"}; they are filled with the real values.
+          You can use {"{product}"}, {"{percent}"}, {"{price}"} (total charged), {"{subtotal}"} (items), {"{regular}"} (crossed-out total), {"{regularunit}"} (crossed-out per item), {"{save}"}, {"{unit}"} (per item), {"{qty}"} and {"{kids}"}; they are filled with the real values.
         </Text>
       </BlockStack>
       <TextField label="Badge" value={s.badgeText || ""} onChange={(v) => onChange({ badgeText: v })} autoComplete="off" />
@@ -847,7 +859,8 @@ function Preview({ step: s, timerMinutes, qty: pickedQty }: { step: StepState; t
   // "Quantity per kid": the preview shows a 1-kid order.
   const kids = 1;
   const qty = Number(s.quantityPerKid) > 0 ? Number(s.quantityPerKid) * kids : pickedQty;
-  const p = stepPricing(s, qty);
+  const byKids = String(s.compareAtByKids || "").split(",").map(Number).filter((n) => n > 0);
+  const p = stepPricing(byKids.length ? { ...s, compareAtPrice: String(byKids[Math.min(kids, byKids.length) - 1]) } : s, qty);
   // Saving shown to the customer: against the crossed-out price, so a pre-discounted variant still shows its % off.
   const percent = p.compare > 0 && p.unit < p.compare ? (1 - p.unit / p.compare) * 100 : 0;
   const tokens = { product: s.productTitle || "this product", percent, price: p.total, save: p.save, qty, kids, unit: p.unit, regular: p.compare * qty };

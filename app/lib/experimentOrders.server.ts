@@ -65,7 +65,13 @@ export function refundedAmount(payload: any) {
 
 function snapshot(payload: any) {
   const items = countItems(payload?.line_items || []);
+  const tags = String(payload?.tags || "");
+  const gateways = (payload?.payment_gateway_names || []).join(" ");
   return {
+    subscription:
+      /subscription/i.test(tags) ||
+      (payload?.line_items || []).some((li: any) => (li.properties || []).some((p: any) => /shipping_interval|_zv_test/i.test(String(p?.name || "")))),
+    installments: /installment/i.test(gateways),
     total: num(payload?.total_price),
     netRevenue: Math.round((num(payload?.total_price) - num(payload?.total_tax)) * 100) / 100,
     refunded: refundedAmount(payload),

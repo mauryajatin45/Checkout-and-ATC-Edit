@@ -12,7 +12,7 @@ import prisma from "../db.server";
 
 export { MAX_STEPS, parseJsonArray } from "../lib/postPurchase.shared";
 export type { ShowWhen, TriggerType, TriggerProduct, OfferInput, FunnelInput, BuyerType } from "../lib/postPurchase.shared";
-import { MAX_STEPS, parseJsonArray } from "../lib/postPurchase.shared";
+import { cleanPriceList, MAX_STEPS, parseJsonArray } from "../lib/postPurchase.shared";
 import { fallbackGroup, groupsForPurchase, runningPostPurchaseTests, type PurchaseContext } from "./experiments.server";
 import type { ShowWhen, TriggerType, TriggerProduct, OfferInput, FunnelInput, BuyerType, OfferType } from "../lib/postPurchase.shared";
 
@@ -78,6 +78,7 @@ function offerData(step: OfferInput, position: number) {
     renewalUnitPrice: step.renewalSwitch ? clean(step.renewalUnitPrice, 20) : null,
     renewalUnitsPerKid: clampInt(step.renewalUnitsPerKid, 1, 12, 3),
     renewalIntervalDays: clampInt(step.renewalIntervalDays, 7, 365, 84),
+    compareAtByKids: cleanPriceList(step.compareAtByKids),
   };
 }
 
@@ -387,6 +388,7 @@ export function publicFunnel(f: NonNullable<Awaited<ReturnType<typeof matchFunne
       renewalUnitPrice: s.renewalUnitPrice,
       renewalUnitsPerKid: s.renewalUnitsPerKid,
       renewalIntervalDays: s.renewalIntervalDays,
+      compareAtByKids: s.compareAtByKids,
     })),
   };
 }
