@@ -323,6 +323,22 @@ export interface GroupReport {
   pValueTake?: number | null;
 }
 
+/** One post-purchase step for one group and one path ("with adults" / "no adults"), EN + ES together. */
+export interface StepReport {
+  group: string;
+  path: string;
+  step: number;
+  offer: string;
+  views: number;
+  accepts: number;
+  declines: number;
+  takeRate: number;
+  revenue: number;
+}
+
+const pathOf = (funnelName: string) =>
+  /path 1/i.test(funnelName) ? "Adults at checkout" : /path 2/i.test(funnelName) ? "No adults at checkout" : "All orders";
+
 export async function experimentReport(shop: string, id: string) {
   const exp = await getExperiment(shop, id);
   if (!exp) return null;
@@ -341,12 +357,57 @@ export async function experimentReport(shop: string, id: string) {
   const funnelIds = [...funnelToVariant.keys()];
   const ppRows = funnelIds.length
     ? await prisma.postPurchaseEvent.groupBy({
-        by: ["funnelId", "type"],
+        by: ["funnelId", "offerId", "type"],
         where: { funnelId: { in: funnelIds }, createdAt: { gte: exp.startedAt || exp.createdAt, ...(exp.endedAt ? { lte: exp.endedAt } : {}) } },
         _count: { _all: true },
         _sum: { revenue: true },
       })
     : [];
+  const [offerRows, funnelRows] = funnelIds.length
+    ? await Promise.all([
+        prisma.postPurchaseOffer.findMany({
+          where: { funnelId: { in: funnelIds } },
+          select: { id: true, funnelId: true, position: true, productTitle: true, variantTitle: true },
+        }),
+        prisma.postPurchaseFunnel.findMany({ where: { id: { in: funnelIds } }, select: { id: true, name: true } }),
+      ])
+    : [[], []];
+  const offerById = new Map(offerRows.map((o) => [o.id, o]));
+  const funnelName = new Map(funnelRows.map((f) => [f.id, f.name]));
+  // Step 1 is the offer under test; later steps are the same for every group.
+  const isFirstStep = (offerId: string | null) => {
+    const o = offerId ? offerById.get(offerId) : null;
+    return !o || o.position === Math.min(...offerRows.filter((x) => x.funnelId === o.funnelId).map((x) => x.position));
+  };
+  const stepNo = (offerId: string | null) => {
+    const o = offerId ? offerById.get(offerId) : null;
+    if (!o) return 1;
+    return offerRows.filter((x) => x.funnelId === o.funnelId && x.position < o.position).length + 1;
+  };
+
+  const stepMap = new Map<string, StepReport>();
+  for (const r of ppRows) {
+    const group = funnelToVariant.get(r.funnelId);
+    if (!group || !["view", "accept", "decline"].includes(r.type)) continue;
+    const path = pathOf(funnelName.get(r.funnelId) || "");
+    const step = stepNo(r.offerId);
+    const o = r.offerId ? offerById.get(r.offerId) : null;
+    const k = `${group}|${path}|${step}`;
+    const row =
+      stepMap.get(k) ||
+      ({ group, path, step, offer: "", views: 0, accepts: 0, declines: 0, takeRate: 0, revenue: 0 } as StepReport);
+    if (!row.offer && o) row.offer = step === 1 ? "3-month box" : /adult/i.test(o.productTitle) ? "Adult Gummies" : `${o.productTitle} · ${o.variantTitle}`;
+    if (r.type === "view") row.views += r._count._all;
+    if (r.type === "accept") {
+      row.accepts += r._count._all;
+      row.revenue += r._sum.revenue || 0;
+    }
+    if (r.type === "decline") row.declines += r._count._all;
+    stepMap.set(k, row);
+  }
+  const steps = [...stepMap.values()]
+    .map((r) => ({ ...r, revenue: Math.round(r.revenue * 100) / 100, takeRate: r.views ? Math.round((r.accepts / r.views) * 1000) / 10 : 0 }))
+    .sort((a, b) => a.path.localeCompare(b.path) || a.step - b.step || a.group.localeCompare(b.group));
 
   const groups: GroupReport[] = exp.variants.map((v) => {
     const vis = visitors.find((r) => r.variant === v.key)?._count._all || 0;
@@ -359,12 +420,14 @@ export async function experimentReport(shop: string, id: string) {
       upsell = 0;
     for (const r of ppRows) {
       if (funnelToVariant.get(r.funnelId) !== v.key) continue;
-      if (r.type === "view") views += r._count._all;
+      const first = isFirstStep(r.offerId);
+      // Views / accepts / take rate: the offer under test (step 1). Upsell revenue: every step.
+      if (r.type === "view" && first) views += r._count._all;
       if (r.type === "accept") {
-        accepts += r._count._all;
+        if (first) accepts += r._count._all;
         upsell += r._sum.revenue || 0;
       }
-      if (r.type === "decline") declines += r._count._all;
+      if (r.type === "decline" && first) declines += r._count._all;
     }
     upsell = Math.round(upsell * 100) / 100;
     const sw: Record<string, number> = {};
@@ -394,5 +457,5 @@ export async function experimentReport(shop: string, id: string) {
     g.pValueConversion = twoProportionP(base.orders, base.visitors, g.orders, g.visitors);
     g.pValueTake = twoProportionP(base.ppAccepts, base.ppViews, g.ppAccepts, g.ppViews);
   }
-  return { experiment: exp, groups };
+  return { experiment: exp, groups, steps };
 }

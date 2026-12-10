@@ -84,6 +84,7 @@ const STRINGS = {
     couldNotAdd: "We couldn't add this to your order. You have not been charged.",
     notAvailable: "This offer is not available.",
     tooMany: "That many aren't available. You can still add one.",
+    off: "{pct}% OFF",
     renewalTitle: "Your subscription after this",
     renewal: "Your subscription becomes a {months}-month box: {units} bags at {unit} per bag ({boxTotal}) every {days} days, first renewal around {date}. You can change, skip or cancel anytime from your account.",
   },
@@ -108,6 +109,7 @@ const STRINGS = {
     decline: "Rechazar esta oferta",
     couldNotAdd: "No pudimos agregar esto a tu pedido. No se te ha cobrado.",
     notAvailable: "Esta oferta no está disponible.",
+    off: "{pct}% DESC.",
     tooMany: "No hay tantas disponibles. Aún puedes agregar una.",
     renewalTitle: "Tu suscripción después de esto",
     renewal: "Tu suscripción pasa a ser una caja de {months} meses: {units} bolsas a {unit} por bolsa ({boxTotal}) cada {days} días, primera renovación alrededor del {date}. Puedes cambiarla, saltarla o cancelarla cuando quieras desde tu cuenta.",
@@ -620,7 +622,7 @@ class OfferPage {
     // Details column
     const details = [];
     if (step.badgeText || p.pct > 0) {
-      const badge = [this.fill(step.badgeText, p), p.pct > 0 ? `${Math.round(p.pct)}% OFF` : ""].filter(Boolean).join(" · ");
+      const badge = [this.fill(step.badgeText, p), p.pct > 0 ? this.s("off").replace("{pct}", String(Math.round(p.pct))) : ""].filter(Boolean).join(" · ");
       details.push(this.c(TextBlock, { size: "small", emphasized: true, appearance: "critical" }, [this.t(badge)]));
     }
     details.push(this.c(Heading, { level: 2 }, [this.t(this.fill(step.headline || step.productTitle, p))]));

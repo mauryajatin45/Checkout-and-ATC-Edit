@@ -137,8 +137,14 @@ const num = (s: unknown) => {
 const fmt = (n: number) => `$${n.toFixed(2)}`;
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-export function fillTokens(text: string, v: { product: string; percent: number; price: number; save: number }) {
+export function fillTokens(
+  text: string,
+  v: { product: string; percent: number; price: number; save: number; qty?: number; kids?: number; unit?: number },
+) {
   return String(text || "")
+    .replace(/\{qty\}/g, String(v.qty ?? 1))
+    .replace(/\{kids\}/g, String(v.kids ?? 1))
+    .replace(/\{unit\}/g, fmt(v.unit ?? v.price))
     .replace(/\{product\}/g, v.product)
     .replace(/\{percent\}/g, String(Math.round(v.percent)))
     .replace(/\{price\}/g, fmt(v.price))
@@ -834,12 +840,15 @@ function StepEditor(props: {
 }
 
 /** Approximates what Shopify draws for the post-purchase extension (layout, hierarchy, copy, prices). */
-function Preview({ step: s, timerMinutes, qty }: { step: StepState; timerMinutes: number; qty: number }) {
+function Preview({ step: s, timerMinutes, qty: pickedQty }: { step: StepState; timerMinutes: number; qty: number }) {
   if (s.offerType === "next_box") return <NextBoxPreview step={s} timerMinutes={timerMinutes} />;
+  // "Quantity per kid": the preview shows a 1-kid order.
+  const kids = 1;
+  const qty = Number(s.quantityPerKid) > 0 ? Number(s.quantityPerKid) * kids : pickedQty;
   const p = stepPricing(s, qty);
   // Saving shown to the customer: against the crossed-out price, so a pre-discounted variant still shows its % off.
   const percent = p.compare > 0 && p.unit < p.compare ? (1 - p.unit / p.compare) * 100 : 0;
-  const tokens = { product: s.productTitle || "this product", percent, price: p.total, save: p.save };
+  const tokens = { product: s.productTitle || "this product", percent, price: p.total, save: p.save, qty, kids, unit: p.unit };
   const bullets = s.bulletsText.split("\n").map((b) => b.trim()).filter(Boolean).slice(0, 6);
   const accent = "#1f7a4d";
   const box: React.CSSProperties = {
@@ -910,6 +919,15 @@ function Preview({ step: s, timerMinutes, qty }: { step: StepState; timerMinutes
           </div>
           {s.guaranteeText && (
             <div style={{ fontSize: 11, color: "#777", textAlign: "center", lineHeight: 1.4 }}>{fillTokens(s.guaranteeText, tokens)}</div>
+          )}
+          {s.renewalSwitch && (
+            <div style={{ fontSize: 12, background: "#eef6f1", borderRadius: 8, padding: "8px 10px", lineHeight: 1.45 }}>
+              <b>Your subscription after this</b>
+              <br />
+              Becomes a {Math.round(((Number(s.renewalIntervalDays) || 84) / 28) * 10) / 10}-month box: {(Number(s.renewalUnitsPerKid) || 3) * kids} bags at{" "}
+              {fmt(num(s.renewalUnitPrice))} per bag ({fmt((Number(s.renewalUnitsPerKid) || 3) * kids * num(s.renewalUnitPrice))}) every{" "}
+              {Number(s.renewalIntervalDays) || 84} days. (Preview: 1 kid.)
+            </div>
           )}
         </div>
       </div>

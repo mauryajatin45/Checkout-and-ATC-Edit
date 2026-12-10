@@ -122,6 +122,7 @@ export async function getSubscriptionFull(id: string | number) {
 export async function updateSubscription(
   id: string | number,
   input: {
+    productId?: string;
     variantId?: string;
     variantTitle?: string | null;
     quantity?: number;
@@ -131,6 +132,7 @@ export async function updateSubscription(
   },
 ) {
   const body: Record<string, unknown> = {};
+  if (input.productId) body.external_product_id = { ecommerce: String(input.productId) };
   if (input.variantId) body.external_variant_id = { ecommerce: String(input.variantId) };
   if (input.variantTitle) body.variant_title = input.variantTitle;
   if (input.quantity) body.quantity = input.quantity;
