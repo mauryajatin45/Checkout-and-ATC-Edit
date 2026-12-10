@@ -67,6 +67,9 @@ function experimentData(data: ExperimentInput) {
     pages: JSON.stringify([...new Set(data.pages.map(cleanHandle).filter(Boolean))].slice(0, 20)),
     trafficPercent: Math.min(100, Math.max(1, Math.round(Number(data.trafficPercent) || 100))),
     notes: data.notes ? String(data.notes).slice(0, 4000) : null,
+    code: data.code ? String(data.code).trim().toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 40) || null : null,
+    sampleSizePerArm: Number(data.sampleSizePerArm) > 0 ? Math.round(Number(data.sampleSizePerArm)) : null,
+    minDays: Math.min(365, Math.max(1, Math.round(Number(data.minDays) || 14))),
   };
 }
 
@@ -187,15 +190,41 @@ export async function publishConfig(shop: string, admin?: { graphql: (q: string,
 // ─── tracking ───────────────────────────────────────────────────────────────
 
 /** Beacon from the storefront embed: a visitor entered a test. Idempotent. */
-export async function recordVisit(shop: string, testKey: string, visitorId: string, variant: string, page?: string | null) {
+export async function recordVisit(
+  shop: string,
+  testKey: string,
+  visitorId: string,
+  variant: string,
+  page?: string | null,
+  extra: { device?: string; returning?: boolean; campaign?: string } = {},
+) {
   const exp = await prisma.experiment.findFirst({ where: { shop, key: testKey, status: "running" }, include: variantsInclude });
   if (!exp) return false;
   const v = String(variant || "").toUpperCase();
   if (!exp.variants.some((x) => x.key === v)) return false;
   if (!/^[a-z0-9]{8,40}$/i.test(visitorId)) return false;
+  const device = ["mobile", "tablet", "desktop"].includes(String(extra.device)) ? String(extra.device) : null;
   await prisma.experimentVisitor
-    .create({ data: { experimentId: exp.id, visitorId, variant: v, page: page ? cleanHandle(page) : null } })
+    .create({
+      data: {
+        experimentId: exp.id,
+        visitorId,
+        variant: v,
+        page: page ? cleanHandle(page) : null,
+        device,
+        returning: typeof extra.returning === "boolean" ? extra.returning : null,
+        campaign: extra.campaign ? String(extra.campaign).slice(0, 80) : null,
+      },
+    })
     .catch(() => null); // unique: already counted
+  return true;
+}
+
+/** First add to cart of a test visitor (funnel step). */
+export async function recordAddToCart(shop: string, testKey: string, visitorId: string) {
+  const exp = await prisma.experiment.findFirst({ where: { shop, key: testKey, status: "running" }, select: { id: true } });
+  if (!exp || !/^[a-z0-9]{8,40}$/i.test(visitorId)) return false;
+  await prisma.experimentVisitor.updateMany({ where: { experimentId: exp.id, visitorId, atcAt: null }, data: { atcAt: new Date() } });
   return true;
 }
 
@@ -221,33 +250,10 @@ export async function recordCheckout(shop: string, token: string, ab: string, to
 }
 
 /** orders/create webhook: record the order under each running test its cart attribute names. */
+/** Kept for older callers: orders are recorded by lib/experimentOrders.server.ts (recordTestOrder). */
 export async function recordOrder(shop: string, payload: any) {
-  const attrs: Array<{ name: string; value: string }> = payload?.note_attributes || [];
-  const raw = attrs.find((a) => a && a.name === AB_ATTRIBUTE)?.value;
-  const groups = parseAb(raw);
-  if (!Object.keys(groups).length) return 0;
-  const exps = await prisma.experiment.findMany({ where: { shop, key: { in: Object.keys(groups) } }, include: variantsInclude });
-  let n = 0;
-  for (const e of exps) {
-    const v = groups[e.key];
-    if (!e.variants.some((x) => x.key === v)) continue;
-    await prisma.experimentOrder
-      .create({
-        data: {
-          shop,
-          orderId: String(payload.id),
-          orderName: payload.name ? String(payload.name) : null,
-          customerId: payload.customer?.id ? String(payload.customer.id) : null,
-          experimentId: e.id,
-          variant: v,
-          total: Number(payload.total_price) || 0,
-          currency: payload.currency || null,
-        },
-      })
-      .then(() => n++)
-      .catch(() => null);
-  }
-  return n;
+  const { recordTestOrder } = await import("../lib/experimentOrders.server");
+  return recordTestOrder(shop, payload);
 }
 
 export async function markOrderCancelled(orderId: string) {
@@ -346,7 +352,7 @@ export async function experimentReport(shop: string, id: string) {
     prisma.experimentVisitor.groupBy({ by: ["variant"], where: { experimentId: id }, _count: { _all: true } }),
     prisma.experimentOrder.groupBy({
       by: ["variant"],
-      where: { experimentId: id, cancelled: false },
+      where: { experimentId: id, cancelled: false, kind: "first", excluded: false },
       _count: { _all: true },
       _sum: { total: true },
     }),
@@ -367,7 +373,7 @@ export async function experimentReport(shop: string, id: string) {
     ? await Promise.all([
         prisma.postPurchaseOffer.findMany({
           where: { funnelId: { in: funnelIds } },
-          select: { id: true, funnelId: true, position: true, productTitle: true, variantTitle: true },
+          select: { id: true, funnelId: true, position: true, productTitle: true, variantTitle: true, renewalSwitch: true },
         }),
         prisma.postPurchaseFunnel.findMany({ where: { id: { in: funnelIds } }, select: { id: true, name: true } }),
       ])
@@ -396,7 +402,7 @@ export async function experimentReport(shop: string, id: string) {
     const row =
       stepMap.get(k) ||
       ({ group, path, step, offer: "", views: 0, accepts: 0, declines: 0, takeRate: 0, revenue: 0 } as StepReport);
-    if (!row.offer && o) row.offer = step === 1 ? "3-month box" : /adult/i.test(o.productTitle) ? "Adult Gummies" : `${o.productTitle} · ${o.variantTitle}`;
+    if (!row.offer && o) row.offer = o.renewalSwitch ? "3-month box" : /adult/i.test(o.productTitle) ? "Adult Gummies" : `${o.productTitle} · ${o.variantTitle}`;
     if (r.type === "view") row.views += r._count._all;
     if (r.type === "accept") {
       row.accepts += r._count._all;

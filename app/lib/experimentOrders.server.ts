@@ -1,0 +1,254 @@
+import prisma from "../db.server";
+import { AB_ATTRIBUTE, parseAb } from "./experiments.shared";
+
+/*
+ * Orders in A/B tests, kept as snapshots for contribution reporting.
+ *
+ * - First orders carry the `_zv_ab` cart attribute (and `_zv_vid`, the visitor). They are tagged in Shopify with the
+ *   test code + arm (e.g. "ZOY-PP-001:A") and every subscription they start is queued for an arm tag in Recharge.
+ * - Renewal orders carry the subscription's `_zv_test` line property ("testKey:ARM"), so they are attributed to the
+ *   buyer's first order and arm whenever they happen.
+ * - orders/updated keeps the snapshot current (post-purchase additions, removals, refunds).
+ */
+
+export const VISITOR_ATTRIBUTE = "_zv_vid";
+export const SUB_PROPERTY = "_zv_test";
+
+type Admin = { graphql: (q: string, o?: any) => Promise<Response> };
+
+const num = (v: any) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const firstInt = (re: RegExp, s: string) => {
+  const m = s.match(re);
+  return m ? parseInt(m[1], 10) : 0;
+};
+
+/** Kids bags, adult bags and kids in an order, read from product + variant titles (EN and ES). */
+export function countItems(lineItems: any[]) {
+  let kidsBags = 0;
+  let adultBags = 0;
+  let kids = 0;
+  let es = false;
+  for (const li of lineItems || []) {
+    const qty = li.current_quantity ?? li.fulfillable_quantity ?? li.quantity ?? 0;
+    if (!qty) continue;
+    const product = String(li.title || li.name || "");
+    const variant = String(li.variant_title || "");
+    const both = `${product} ${variant}`;
+    if (/niñ|ninos|gomitas|bolsa|adulto/i.test(both)) es = true;
+    const isAdult = /adult/i.test(product);
+    const isKids = !isAdult && /kid|niñ|nino/i.test(product);
+    if (!isAdult && !isKids) continue;
+    const vKids = firstInt(/(\d+)\s*(?:kids?|niñ[oa]s?|ninos?)\b/i, variant);
+    const vBags = firstInt(/(\d+)\s*(?:bags?|bolsas?)\b/i, variant);
+    const vAdults = firstInt(/(\d+)\s*adult/i, variant);
+    if (isAdult) {
+      adultBags += (vAdults || 1) * qty;
+      kidsBags += vKids * qty; // "Family (2 Adults + 1 Kid)"
+    } else {
+      kidsBags += (vBags || vKids || 1) * qty;
+      kids = Math.max(kids, vKids || 0);
+    }
+  }
+  return { kidsBags, adultBags, kids: Math.min(Math.max(kids, kidsBags ? 1 : 0), 5), hasAdults: adultBags > 0, lang: es ? "es" : "en" };
+}
+
+/** Refunded amount (successful refund transactions) in an order payload. */
+export function refundedAmount(payload: any) {
+  let total = 0;
+  for (const r of payload?.refunds || []) {
+    for (const t of r.transactions || []) {
+      if (String(t.kind) === "refund" && String(t.status) === "success") total += num(t.amount);
+    }
+  }
+  return Math.round(total * 100) / 100;
+}
+
+function snapshot(payload: any) {
+  const items = countItems(payload?.line_items || []);
+  return {
+    total: num(payload?.total_price),
+    netRevenue: Math.round((num(payload?.total_price) - num(payload?.total_tax)) * 100) / 100,
+    refunded: refundedAmount(payload),
+    currency: payload?.currency || null,
+    ...items,
+  };
+}
+
+async function costsFor(shop: string) {
+  return prisma.experimentCosts.findUnique({ where: { shop } });
+}
+
+const list = (s?: string | null) =>
+  String(s || "")
+    .split(/[,\n]/)
+    .map((x) => x.trim().toLowerCase())
+    .filter(Boolean);
+
+/** Internal or test order: Shopify test order, or an email / tag listed in the cost settings. */
+export async function isInternalOrder(shop: string, payload: any) {
+  if (payload?.test) return true;
+  const c = await costsFor(shop);
+  const emails = list(c?.internalEmails);
+  const tags = list(c?.internalTags);
+  const email = String(payload?.email || payload?.customer?.email || "").toLowerCase();
+  const orderTags = String(payload?.tags || "")
+    .split(",")
+    .map((t: string) => t.trim().toLowerCase());
+  if (email && emails.some((e) => e === email || (e.startsWith("@") && email.endsWith(e)))) return true;
+  return orderTags.some((t) => tags.includes(t));
+}
+
+function attr(payload: any, name: string) {
+  const attrs: Array<{ name: string; value: string }> = payload?.note_attributes || [];
+  return attrs.find((a) => a && a.name === name)?.value;
+}
+
+/** "testKey:ARM" from a renewal order's line properties. */
+function renewalTag(payload: any): { key: string; variant: string } | null {
+  for (const li of payload?.line_items || []) {
+    for (const p of li.properties || []) {
+      if (p && p.name === SUB_PROPERTY && typeof p.value === "string") {
+        const [key, variant] = p.value.split(":");
+        if (key && variant) return { key, variant: variant.toUpperCase() };
+      }
+    }
+  }
+  return null;
+}
+
+async function tagOrder(admin: Admin | undefined, orderId: string, tags: string[]) {
+  if (!admin || !tags.length) return;
+  try {
+    const res = await admin.graphql(
+      `mutation T($id: ID!, $tags: [String!]!) { tagsAdd(id: $id, tags: $tags) { userErrors { message } } }`,
+      { variables: { id: `gid://shopify/Order/${orderId}`, tags } },
+    );
+    const json: any = await res.json();
+    const errs = json?.data?.tagsAdd?.userErrors;
+    if (errs?.length) console.warn(`[AB] tag order ${orderId}:`, errs);
+  } catch (err) {
+    console.warn(`[AB] tag order ${orderId} failed:`, err);
+  }
+}
+
+/** orders/create: first orders in a test, and renewals of test buyers. Returns rows written. */
+export async function recordTestOrder(shop: string, payload: any, admin?: Admin) {
+  if (!payload?.id) return 0;
+  const orderId = String(payload.id);
+  const snap = snapshot(payload);
+  const excluded = await isInternalOrder(shop, payload);
+  const customerId = payload.customer?.id ? String(payload.customer.id) : null;
+  let n = 0;
+
+  // Renewal of a tagged subscription.
+  const rt = renewalTag(payload);
+  if (rt) {
+    const exp = await prisma.experiment.findFirst({ where: { shop, key: rt.key } });
+    if (exp) {
+      const parent = customerId
+        ? await prisma.experimentOrder.findFirst({
+            where: { experimentId: exp.id, customerId, kind: "first" },
+            orderBy: { createdAt: "asc" },
+          })
+        : null;
+      await prisma.experimentOrder
+        .create({
+          data: {
+            shop,
+            orderId,
+            orderName: payload.name ? String(payload.name) : null,
+            customerId,
+            experimentId: exp.id,
+            variant: parent?.variant || rt.variant,
+            kind: "renewal",
+            parentOrderId: parent?.orderId || null,
+            excluded: excluded || !!parent?.excluded,
+            ...snap,
+          },
+        })
+        .then(() => n++)
+        .catch(() => null);
+    }
+    return n;
+  }
+
+  const groups = parseAb(attr(payload, AB_ATTRIBUTE));
+  if (!Object.keys(groups).length) return 0;
+  const exps = await prisma.experiment.findMany({ where: { shop, key: { in: Object.keys(groups) } }, include: { variants: true } });
+  const visitorId = attr(payload, VISITOR_ATTRIBUTE) || null;
+  const tags: string[] = [];
+  for (const e of exps) {
+    const v = groups[e.key];
+    if (!e.variants.some((x) => x.key === v)) continue;
+    const created = await prisma.experimentOrder
+      .create({
+        data: {
+          shop,
+          orderId,
+          orderName: payload.name ? String(payload.name) : null,
+          customerId,
+          experimentId: e.id,
+          variant: v,
+          kind: "first",
+          visitorId: visitorId && /^[a-z0-9]{8,40}$/i.test(visitorId) ? visitorId : null,
+          checkoutToken: payload.checkout_token ? String(payload.checkout_token) : null,
+          excluded,
+          ...snap,
+        },
+      })
+      .catch(() => null);
+    if (!created) continue;
+    n++;
+    tags.push(`${e.code || e.key}:${v}`);
+    const queued = await prisma.experimentSub.findFirst({ where: { orderId, experimentId: e.id }, select: { id: true } });
+    // Queued for every buyer: one-time orders simply find no subscription and stop after a few tries.
+    if (!queued && !excluded && customerId) {
+      await prisma.experimentSub
+        .create({
+          data: { shop, experimentId: e.id, variant: v, orderId, customerId, nextAttemptAt: new Date(Date.now() + 5 * 60000) },
+        })
+        .catch(() => null);
+    }
+  }
+  await tagOrder(admin, orderId, tags);
+  return n;
+}
+
+/** orders/updated: refresh the snapshot (post-purchase additions, removals, refunds). */
+export async function refreshTestOrder(shop: string, payload: any) {
+  if (!payload?.id) return 0;
+  const rows = await prisma.experimentOrder.findMany({ where: { shop, orderId: String(payload.id) }, select: { id: true } });
+  if (!rows.length) return 0;
+  const snap = snapshot(payload);
+  await prisma.experimentOrder.updateMany({
+    where: { shop, orderId: String(payload.id) },
+    data: { ...snap, cancelled: !!payload.cancelled_at },
+  });
+  return rows.length;
+}
+
+/** order_transactions/create: count paid charges (each upsell is its own charge) and declined upsell charges. */
+export async function recordTestTransaction(shop: string, payload: any) {
+  const orderId = payload?.order_id ? String(payload.order_id) : "";
+  if (!orderId) return;
+  const kind = String(payload?.kind || "").toLowerCase();
+  const status = String(payload?.status || "").toLowerCase();
+  const row = await prisma.experimentOrder.findFirst({ where: { shop, orderId }, select: { createdAt: true } });
+  if (!row) return;
+  // The first payment is already counted (charges defaults to 1); later sales are post-purchase upsells.
+  const isLater = Date.now() - row.createdAt.getTime() > 20000;
+  if ((kind === "sale" || kind === "capture") && status === "success" && isLater) {
+    await prisma.experimentOrder.updateMany({ where: { shop, orderId }, data: { charges: { increment: 1 } } });
+  }
+  if (kind === "sale" && status === "failure" && isLater) {
+    await prisma.experimentOrder.updateMany({ where: { shop, orderId }, data: { upsellDeclines: { increment: 1 } } });
+  }
+}
+
+/** disputes/create: chargeback amount against the order's arm. */
+export async function recordTestDispute(shop: string, payload: any) {
+  const orderId = payload?.order_id ? String(payload.order_id) : "";
+  if (!orderId) return;
+  const amount = num(payload?.amount);
+  await prisma.experimentOrder.updateMany({ where: { shop, orderId }, data: { chargeback: { increment: amount } } });
+}

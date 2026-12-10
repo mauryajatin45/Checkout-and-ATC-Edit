@@ -3,6 +3,7 @@ import { authenticate } from "../shopify.server";
 import { removeUnpaidUpsellItems } from "../lib/unpaidUpsell.server";
 import { requestSubSwitchRevert } from "../lib/subSwitch.server";
 import prisma from "../db.server";
+import { recordTestTransaction } from "../lib/experimentOrders.server";
 
 /**
  * order_transactions/create
@@ -17,6 +18,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const kind = String(payload?.kind || "").toLowerCase();
   const status = String(payload?.status || "").toLowerCase();
   const orderId = payload?.order_id;
+
+  // A/B tests: count each paid charge (upsells are separate charges) and declined upsell charges, for every transaction.
+  await recordTestTransaction(shop, payload).catch((err) => console.error(`[AB] transaction ${shop} ${orderId} failed:`, err));
 
   if (kind !== "sale" || status !== "failure" || !orderId || !admin) {
     return new Response();

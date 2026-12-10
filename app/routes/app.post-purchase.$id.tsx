@@ -139,9 +139,11 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export function fillTokens(
   text: string,
-  v: { product: string; percent: number; price: number; save: number; qty?: number; kids?: number; unit?: number },
+  v: { product: string; percent: number; price: number; save: number; qty?: number; kids?: number; unit?: number; regular?: number },
 ) {
   return String(text || "")
+    .replace(/\{regular\}/g, fmt(v.regular ?? v.price + v.save))
+    .replace(/\{subtotal\}/g, fmt(v.price))
     .replace(/\{qty\}/g, String(v.qty ?? 1))
     .replace(/\{kids\}/g, String(v.kids ?? 1))
     .replace(/\{unit\}/g, fmt(v.unit ?? v.price))
@@ -798,7 +800,7 @@ function StepEditor(props: {
       <BlockStack gap="100">
         <Text as="h3" variant="headingSm">Copy</Text>
         <Text as="p" variant="bodySm" tone="subdued">
-          You can use {"{product}"}, {"{percent}"}, {"{price}"} and {"{save}"}; they are filled with the real values.
+          You can use {"{product}"}, {"{percent}"}, {"{price}"} (total charged), {"{subtotal}"} (items), {"{regular}"} (crossed-out total), {"{save}"}, {"{unit}"} (per item), {"{qty}"} and {"{kids}"}; they are filled with the real values.
         </Text>
       </BlockStack>
       <TextField label="Badge" value={s.badgeText || ""} onChange={(v) => onChange({ badgeText: v })} autoComplete="off" />
@@ -848,7 +850,7 @@ function Preview({ step: s, timerMinutes, qty: pickedQty }: { step: StepState; t
   const p = stepPricing(s, qty);
   // Saving shown to the customer: against the crossed-out price, so a pre-discounted variant still shows its % off.
   const percent = p.compare > 0 && p.unit < p.compare ? (1 - p.unit / p.compare) * 100 : 0;
-  const tokens = { product: s.productTitle || "this product", percent, price: p.total, save: p.save, qty, kids, unit: p.unit };
+  const tokens = { product: s.productTitle || "this product", percent, price: p.total, save: p.save, qty, kids, unit: p.unit, regular: p.compare * qty };
   const bullets = s.bulletsText.split("\n").map((b) => b.trim()).filter(Boolean).slice(0, 6);
   const accent = "#1f7a4d";
   const box: React.CSSProperties = {

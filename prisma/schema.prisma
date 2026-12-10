@@ -411,6 +411,11 @@ model Experiment {
   // % of visitors on those pages who enter the test (the rest see the normal page and aren't counted)
   trafficPercent Int                 @default(100)
   notes          String?             @db.Text
+  // Test id from the experiment brief (e.g. "ZOY-PP-001"): tagged on orders and subscriptions
+  code           String?
+  // Pre-registered sample size per arm (buyers for post-purchase, visitors for PDP) and minimum runtime
+  sampleSizePerArm Int?
+  minDays        Int                 @default(14)
   startedAt      DateTime?
   endedAt        DateTime?
   variants       ExperimentVariant[]
@@ -443,6 +448,12 @@ model ExperimentVisitor {
   visitorId    String
   variant      String
   page         String?
+  // Cuts: "mobile" | "tablet" | "desktop"; returning = had our visitor cookie before this test; first-touch utm_campaign
+  device       String?
+  returning    Boolean?
+  campaign     String?
+  // First add to cart on the site after entering the test
+  atcAt        DateTime?
   createdAt    DateTime @default(now())
 
   @@unique([experimentId, visitorId])
@@ -477,11 +488,73 @@ model ExperimentOrder {
   total        Float    @default(0)
   currency     String?
   cancelled    Boolean  @default(false)
+  // "first" = the order placed in the test; "renewal" = a subscription renewal of a test buyer (tagged subscription)
+  kind         String   @default("first")
+  // For renewals: the first order of the buyer
+  parentOrderId String?
+  visitorId    String?
+  checkoutToken String?
+  // Snapshot kept up to date by orders/create + orders/updated (post-purchase additions) + refunds + disputes
+  netRevenue   Float    @default(0) // total_price - total_tax, after discounts and post-purchase additions
+  refunded     Float    @default(0)
+  chargeback   Float    @default(0)
+  kidsBags     Int      @default(0)
+  adultBags    Int      @default(0)
+  kids         Int      @default(0)
+  hasAdults    Boolean  @default(false)
+  lang         String?
+  // Successful payment charges on the order (first payment + each paid post-purchase upsell)
+  charges      Int      @default(1)
+  upsellDeclines Int    @default(0)
+  // Internal / test orders are kept but left out of every number
+  excluded     Boolean  @default(false)
   createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
 
   @@unique([orderId, experimentId])
   @@index([experimentId, variant])
   @@index([shop, customerId])
+}
+
+// A Recharge subscription started by a test buyer, tagged with the test + arm (property on the subscription, so every
+// renewal order carries it). Status is refreshed from Recharge for retention by arm.
+model ExperimentSub {
+  id             String    @id @default(cuid())
+  shop           String
+  experimentId   String
+  variant        String
+  orderId        String
+  customerId     String?
+  subscriptionId String?
+  // "pending" (not found yet) | "tagged" | "failed"
+  tagStatus      String    @default("pending")
+  status         String?
+  cancelledAt    DateTime?
+  attempts       Int       @default(0)
+  nextAttemptAt  DateTime  @default(now())
+  checkedAt      DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@unique([orderId, experimentId, subscriptionId])
+  @@index([shop, tagStatus, nextAttemptAt])
+  @@index([experimentId, variant])
+}
+
+// Unit costs for contribution (per shop), entered once.
+model ExperimentCosts {
+  id               String   @id @default(cuid())
+  shop             String   @unique
+  kidsBagCogs      Float    @default(0)
+  adultBagCogs     Float    @default(0)
+  shipPerOrder     Float    @default(0)
+  shipPerExtraBag  Float    @default(0)
+  feePercent       Float    @default(0)
+  feeFixed         Float    @default(0)
+  chargebackFee    Float    @default(0)
+  // Orders from these emails / with these tags are internal or test orders (comma separated)
+  internalEmails   String?  @db.Text
+  internalTags     String?  @db.Text
+  updatedAt        DateTime @updatedAt
 }
 
 // Post-purchase "3-month box" acceptance: switch the buyer's new Recharge subscription (background job).

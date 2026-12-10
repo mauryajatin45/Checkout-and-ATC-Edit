@@ -20,6 +20,10 @@ export interface ExperimentInput {
   pages: string[];
   trafficPercent: number;
   notes?: string | null;
+  // Test id from the brief (e.g. "ZOY-PP-001"), pre-registered sample size per arm, minimum runtime in days
+  code?: string | null;
+  sampleSizePerArm?: number | null;
+  minDays?: number | null;
   variants: VariantInput[];
 }
 
