@@ -25,6 +25,16 @@ api_version = "2026-07"
 [auth]
 redirect_urls = [ ]
 
+[network_access]
+# Origins the app's code contacts from the storefront, checkout and admin: the app backends (the checkout,
+# thank-you, order-status and post-purchase extensions pick the backend for the shop). Storefront calls go through
+# the app proxy on the store's own domain, which needs no entry.
+allowed_sources = [
+  "https://checkoutandatc.zoyava.terzettoo.com",
+  "https://checkoutandatc.parrox.terzettoo.com",
+  "https://checkoutandatc.parrox.us.terzettoo.com",
+]
+
 [app_proxy]
 url = "https://checkoutandatc.parrox.terzettoo.com"
 subpath = "checkout-atc"
