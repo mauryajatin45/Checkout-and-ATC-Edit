@@ -284,6 +284,17 @@ export async function runningPostPurchaseTests(shop: string) {
  */
 export async function groupsForPurchase(shop: string, ctx: PurchaseContext): Promise<{ groups: Record<string, string>; source: string }> {
   if (ctx.referenceId) {
+    // Most reliable: the order itself (orders/create recorded its `_zv_ab` cart attribute under this checkout token).
+    const orders = await prisma.experimentOrder.findMany({
+      where: { shop, checkoutToken: String(ctx.referenceId), kind: "first" },
+      select: { variant: true, experimentId: true },
+    });
+    if (orders.length) {
+      const exps = await prisma.experiment.findMany({ where: { id: { in: orders.map((o) => o.experimentId) } }, select: { id: true, key: true } });
+      const key = new Map(exps.map((e) => [e.id, e.key]));
+      const groups = Object.fromEntries(orders.filter((o) => key.has(o.experimentId)).map((o) => [key.get(o.experimentId)!, o.variant]));
+      if (Object.keys(groups).length) return { groups, source: "order" };
+    }
     const byToken = await prisma.experimentCheckout.findUnique({ where: { shop_token: { shop, token: String(ctx.referenceId) } } });
     if (byToken) return { groups: parseAb(byToken.ab), source: "checkout_token" };
   }
