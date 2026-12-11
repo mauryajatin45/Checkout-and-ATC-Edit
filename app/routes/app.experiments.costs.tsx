@@ -6,6 +6,7 @@ import { BlockStack, Card, InlineGrid, Layout, Page, Text, TextField } from "@sh
 import { TitleBar } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
+import { backfillTestOrderCleanup, recentTestOrderCleanups } from "../lib/testOrderCleanup.server";
 
 const FIELDS = [
   { key: "kidsBagCogs", label: "Landed cost per kids bag", prefix: "$", help: "Manufacturing + freight + duty." },
@@ -24,7 +25,8 @@ const FIELDS = [
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
   const c = await prisma.experimentCosts.findUnique({ where: { shop: session.shop } });
-  return json({ costs: c });
+  const cleanups = await recentTestOrderCleanups(session.shop);
+  return json({ costs: c, cleanups });
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
@@ -39,12 +41,17 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   data.internalEmails = String(form.get("internalEmails") || "").slice(0, 4000) || null;
   data.internalTags = String(form.get("internalTags") || "").slice(0, 1000) || null;
   data.freeTestCustomerIds = String(form.get("freeTestCustomerIds") || "").replace(/[^0-9,\s]/g, "").slice(0, 1000) || null;
+  data.autoCancelEmails = String(form.get("autoCancelEmails") || "").slice(0, 2000) || null;
+  const delay = Math.round(Number(form.get("autoCancelDelayMin")));
+  data.autoCancelDelayMin = Number.isFinite(delay) && delay >= 0 ? Math.min(delay, 1440) : 30;
   await prisma.experimentCosts.upsert({ where: { shop: session.shop }, create: { shop: session.shop, ...data }, update: data });
-  return json({ ok: true });
+  // Open orders from the auto-cancel emails in the last 7 days get queued too.
+  const queued = data.autoCancelEmails ? await backfillTestOrderCleanup(session.shop).catch(() => 0) : 0;
+  return json({ ok: true, queued });
 };
 
 export default function Costs() {
-  const { costs } = useLoaderData<typeof loader>();
+  const { costs, cleanups } = useLoaderData<typeof loader>();
   const saved = useActionData<typeof action>();
   const submit = useSubmit();
   const busy = useNavigation().state !== "idle";
@@ -55,6 +62,8 @@ export default function Costs() {
   const [emails, setEmails] = useState(costs?.internalEmails || "");
   const [tags, setTags] = useState(costs?.internalTags || "test, internal");
   const [testIds, setTestIds] = useState((costs as any)?.freeTestCustomerIds || "");
+  const [cancelEmails, setCancelEmails] = useState((costs as any)?.autoCancelEmails || "");
+  const [cancelDelay, setCancelDelay] = useState(String((costs as any)?.autoCancelDelayMin ?? 30));
   useEffect(() => {
     if (saved?.ok) (window as any).shopify?.toast?.show?.("Saved");
   }, [saved]);
@@ -65,6 +74,8 @@ export default function Costs() {
     fd.append("internalEmails", emails);
     fd.append("internalTags", tags);
     fd.append("freeTestCustomerIds", testIds);
+    fd.append("autoCancelEmails", cancelEmails);
+    fd.append("autoCancelDelayMin", cancelDelay);
     submit(fd, { method: "post" });
   };
   return (
@@ -117,6 +128,45 @@ export default function Costs() {
                 helpText="Shopify customer ids (numbers, comma separated). Their upsells are charged $0, for test orders. Their orders should also be in the emails above so they stay out of the report."
                 autoComplete="off"
               />
+            </BlockStack>
+          </Card>
+        </Layout.Section>
+        <Layout.Section>
+          <Card>
+            <BlockStack gap="300">
+              <Text as="h2" variant="headingMd">
+                Auto-cancel test orders
+              </Text>
+              <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
+                <TextField
+                  label="Auto-cancel orders from these emails"
+                  value={cancelEmails}
+                  onChange={setCancelEmails}
+                  helpText="Comma separated. The Shopify order is cancelled (refunded, restocked, no customer email) and the Recharge subscription it started is cancelled. Fulfilled orders are left alone. Saving also queues these emails' open orders from the last 7 days."
+                  autoComplete="off"
+                />
+                <TextField
+                  label="Wait before cancelling"
+                  type="number"
+                  suffix="minutes"
+                  value={cancelDelay}
+                  onChange={setCancelDelay}
+                  helpText="Time to test post-purchase, thank-you page and survey first."
+                  autoComplete="off"
+                />
+              </InlineGrid>
+              {cleanups?.length ? (
+                <BlockStack gap="100">
+                  {cleanups.map((c: any) => (
+                    <Text as="p" key={c.id} tone={c.status === "failed" ? "critical" : "subdued"}>
+                      {c.orderName || c.orderId}: {c.status}
+                      {c.status === "pending" ? ` (from ${new Date(c.cancelAfter).toLocaleString()})` : ""}
+                      {c.subsCancelled && c.subsCancelled !== "none" ? ` · subscriptions ${c.subsCancelled}` : ""}
+                      {c.detail ? ` · ${c.detail}` : ""}
+                    </Text>
+                  ))}
+                </BlockStack>
+              ) : null}
             </BlockStack>
           </Card>
         </Layout.Section>
