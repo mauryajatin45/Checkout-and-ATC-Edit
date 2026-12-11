@@ -4,7 +4,7 @@ import { parseJsonArray } from "./postPurchase.shared";
 
 /*
  * Daily A/B update for Slack (#dtc-update, 7 PM IST). Built from the same numbers as the app's report.
- * Text uses Slack mrkdwn. Internal / test orders are left out, like everywhere else.
+ * Text uses standard markdown (posted through the Slack connector). Internal / test orders are left out, like everywhere else.
  */
 
 const HOUR = 3600000;
@@ -72,17 +72,17 @@ export async function dailyReport(shop: string, opts: { hours?: number } = {}) {
     const isAA = /^aa-|A\/A/i.test(`${t.key} ${t.name}`);
     const breaches = r.guardrails.filter((g: any) => g.breach);
     const lines: string[] = [];
-    lines.push(`*${t.code || t.key} · ${t.name}*`);
+    lines.push(`**${t.code || t.key} · ${t.name}**`);
     lines.push(`Live for ${dur(now.getTime() - started.getTime())} (since ${ist(started)}). Arms ${arms.join(" / ")}${isAA ? " are identical, so any gap is noise" : ""}. Internal and test orders are left out.`);
     lines.push("");
     const young = now.getTime() - started.getTime() < hours * HOUR;
-    lines.push(`*Last ${hours} hours* (${join((a) => a)})${young ? " · the test is younger than this, so these equal the since-start totals" : ""}`);
+    lines.push(`**Last ${hours} hours** (${join((a) => a)})${young ? " · the test is younger than this, so these equal the since-start totals" : ""}`);
     lines.push(`• Visitors: ${join((a) => String(recent[a].visitors))}`);
     lines.push(`• Added to cart: ${join((a) => String(recent[a].atc))}`);
     lines.push(`• Orders: ${join((a) => String(recent[a].orders))} · net revenue ${join((a) => money(recent[a].revenue))}`);
     lines.push(`• Post-purchase page shown: ${join((a) => String(recent[a].ppPages))} · upsells accepted ${join((a) => String(recent[a].ppAccepts))} (${join((a) => money(recent[a].ppRevenue))})`);
     lines.push("");
-    lines.push(`*Since start* (${join((a) => a)})`);
+    lines.push(`**Since start** (${join((a) => a)})`);
     lines.push(`• Visitors ${join((a) => String(sc(a)?.visitors ?? 0))} · orders ${join((a) => String(sc(a)?.buyers ?? 0))} · conversion ${join((a) => pct(sc(a)?.buyers || 0, sc(a)?.visitors || 0))}`);
     lines.push(`• Post-purchase page shown ${join((a) => pct(fn(a, "Post-purchase page loaded (exposure)"), fn(a, "Orders")))} of orders · first offer taken ${join((a) => pct(fn(a, "First offer accepted"), fn(a, "Post-purchase page loaded (exposure)")))}`);
     lines.push(`• Net revenue ${join((a) => money(pnl(a).netRevenue))} (upsells ${join((a) => money(pnl(a).upsellRevenue))}) · AOV ${join((a) => money(pnl(a).aov))}`);
@@ -101,11 +101,11 @@ export async function dailyReport(shop: string, opts: { hours?: number } = {}) {
     lines.push("");
     lines.push(
       breaches.length
-        ? `*Guardrails:* ⚠️ ${breaches.map((g: any) => `${g.name} (${g.value})`).join("; ")}`
-        : `*Guardrails:* all ${r.guardrails.length} OK`,
+        ? `**Guardrails:** ⚠️ ${breaches.map((g: any) => `${g.name} (${g.value})`).join("; ")}`
+        : `**Guardrails:** all ${r.guardrails.length} OK`,
     );
     lines.push(
-      `*Status:* ${r.decision.stage}. ${r.sample.targetN ? `Sample ${r.sample.minBuyers} of ${r.sample.targetN} buyers per arm` : `${r.sample.minBuyers}+ buyers per arm so far`}, day ${r.sample.daysRun} of at least ${r.sample.minDays ?? "–"}.${r.decision.pick ? ` Call: ${r.decision.pick} (${r.decision.pickWhy})` : " No call yet."}`,
+      `**Status:** ${r.decision.stage}. ${r.sample.targetN ? `Sample ${r.sample.minBuyers} of ${r.sample.targetN} buyers per arm` : `${r.sample.minBuyers}+ buyers per arm so far`}, day ${r.sample.daysRun} of at least ${r.sample.minDays ?? "–"}.${r.decision.pick ? ` Call: ${r.decision.pick} (${r.decision.pickWhy})` : " No call yet."}`,
     );
     blocks.push(lines.join("\n"));
     data.push({ test: t.code || t.key, name: t.name, arms, recent, scorecard: r.scorecard, pnl: r.pnl, guardrails: r.guardrails, decision: r.decision, sample: r.sample });
