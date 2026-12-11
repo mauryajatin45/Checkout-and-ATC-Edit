@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
 import prisma from "../db.server";
-import { isFreeTestCustomer } from "./postPurchase.server";
 import { unauthenticated } from "../shopify.server";
 import {
   DEFAULT_QUESTIONS,
@@ -106,32 +105,10 @@ export function surveyForEditor(s: Awaited<ReturnType<typeof getSurvey>>): Surve
 
 // ─── storefront (extension) ─────────────────────────────────────────────────
 
-/** The order belongs to a customer on the free-test list (only checked while the survey is switched off). */
-async function isTestOrder(shop: string, orderId: string) {
-  const id = String(orderId || "").split("/").pop();
-  if (!id || !/^\d+$/.test(id)) return false;
-  try {
-    const { admin } = await unauthenticated.admin(shop);
-    // The Thank you page can load before the order exists in Admin: try for a few seconds.
-    for (let i = 0; i < 4; i++) {
-      const res = await admin.graphql(`#graphql
-        query($id: ID!) { order(id: $id) { customer { id } } }`, { variables: { id: `gid://shopify/Order/${id}` } });
-      const order = (await res.json())?.data?.order;
-      if (order) return order.customer?.id ? await isFreeTestCustomer(shop, String(order.customer.id).split("/").pop()!) : false;
-      await new Promise((r) => setTimeout(r, 1500));
-    }
-    return false;
-  } catch {
-    return false;
-  }
-}
-
 /** What the Thank you page block draws, in the buyer's language. Choice values are their index. */
 export async function publicSurvey(shop: string, lang: string, orderId: string) {
   const s = await getSurvey(shop);
-  if (!s) return null;
-  // Switched off: still shown to test customers (A/B Tests → Costs → free test customer ids), for end-to-end tests.
-  if (!s.enabled && !(await isTestOrder(shop, orderId))) return null;
+  if (!s || !s.enabled) return null;
   const answered = orderId ? await prisma.surveyResponse.findUnique({ where: { shop_orderId: { shop, orderId } } }) : null;
   const copy = parseCopy(s.copy)[lang === "es" ? "es" : "en"];
   return {
@@ -244,7 +221,7 @@ export async function submitResponse(
   },
 ) {
   const s = await getSurvey(shop);
-  if (!s || (!s.enabled && !(await isTestOrder(shop, input.orderId)))) throw new SurveyError("closed");
+  if (!s || !s.enabled) throw new SurveyError("closed");
   if (!input.orderId) throw new SurveyError("no_order");
   const existing = await prisma.surveyResponse.findUnique({ where: { shop_orderId: { shop, orderId: input.orderId } } });
   if (existing) return { discountCode: existing.discountCode, duplicate: true };

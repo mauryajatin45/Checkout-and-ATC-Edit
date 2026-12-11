@@ -401,7 +401,7 @@ export const NEXT_BOX_METAFIELD = { namespace: "checkout_and_atc", key: "next_bo
  * A "next_box" offer charges nothing: it only tags the order and queues the subscription for the customer
  * named in the signed post-purchase token.
  */
-export async function isFreeTestCustomer(shop: string, customerId: string) {
+async function isFreeTestCustomer(shop: string, customerId: string) {
   const c = await prisma.experimentCosts.findUnique({ where: { shop }, select: { freeTestCustomerIds: true } });
   return String(c?.freeTestCustomerIds || "")
     .split(/[,\s]+/)
