@@ -1,6 +1,7 @@
 import prisma from "../db.server";
 import { contributionReport } from "./contribution.server";
 import { parseJsonArray } from "./postPurchase.shared";
+import { funnelPerformance } from "./funnelPerformance.server";
 
 /*
  * Daily A/B update for Slack (#dtc-update, 7 PM IST). Built from the same numbers as the app's report.
@@ -109,6 +110,20 @@ export async function dailyReport(shop: string, opts: { hours?: number } = {}) {
     );
     blocks.push(lines.join("\n"));
     data.push({ test: t.code || t.key, name: t.name, arms, recent, scorecard: r.scorecard, pnl: r.pnl, guardrails: r.guardrails, decision: r.decision, sample: r.sample });
+  }
+  // Every post-purchase funnel that showed a page in the window.
+  const perf = await funnelPerformance(shop, hours <= 24 ? "24h" : hours <= 168 ? "7d" : "30d").catch(() => null);
+  if (perf) {
+    const shown = perf.funnels.filter((f: any) => f.pages > 0).sort((a: any, b: any) => b.revenue - a.revenue);
+    if (shown.length) {
+      const fl = [`**Post-purchase funnels (last ${hours <= 24 ? "24 hours" : hours <= 168 ? "7 days" : "30 days"})**`];
+      for (const f of shown) {
+        fl.push(`• ${f.name}: ${f.pages} pages · ${f.accepts} accepted (${f.pages ? Math.round((f.accepts / f.pages) * 1000) / 10 : 0}%) · ${money(f.revenue)} revenue · est. ${money(f.contribution)} contribution`);
+      }
+      fl.push(`Total: ${perf.total.pages} pages · ${perf.total.accepts} accepted · ${money(perf.total.revenue)} revenue · est. ${money(perf.total.contribution)} contribution`);
+      blocks.push(fl.join("\n"));
+    }
+    data.push({ funnels: perf.funnels.map((f: any) => ({ name: f.name, pages: f.pages, accepts: f.accepts, revenue: f.revenue, contribution: f.contribution })) });
   }
   const text = blocks.length ? blocks.join("\n\n———\n\n") : "No A/B test is running right now.";
   return { generatedAt: now.toISOString(), hours, text, tests: data };

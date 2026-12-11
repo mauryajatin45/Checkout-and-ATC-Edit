@@ -231,6 +231,7 @@ export default function PostPurchaseIndex() {
       title="Post Purchase"
       subtitle="One-click offers shown right after payment, before the thank-you page. Charged to the same card, no re-checkout."
       primaryAction={{ content: "Create funnel", onAction: () => navigate("/app/post-purchase/new") }}
+      secondaryActions={[{ content: "Funnel performance", onAction: () => navigate("/app/post-purchase/performance") }]}
     >
       <TitleBar title="Post Purchase" />
       <Layout>
