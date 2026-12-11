@@ -92,6 +92,24 @@ export async function dailyReport(shop: string, opts: { hours?: number } = {}) {
     lines.push(row("Orders", (a) => String(recent[a].orders)));
     lines.push(row("Conversion", (a) => pct(recent[a].orders, recent[a].visitors)));
     lines.push(row("Took the post-purchase offer", (a) => `${recent[a].ppAccepts} of ${recent[a].ppPages}`));
+    if (!isAA) {
+      // "3-month box" accepts by group, and whether Recharge was actually switched (84 days, locked price).
+      const sw = await prisma.subSwitchRequest.groupBy({
+        by: ["variant", "status"],
+        where: { shop, experimentKey: t.key, status: { not: "signed" }, createdAt: { gte: since } },
+        _count: { _all: true },
+      });
+      const n = (a: string, st?: string[]) => sw.filter((x) => x.variant === a && (!st || st.includes(x.status))).reduce((y, x) => y + x._count._all, 0);
+      const offers3mo = arms.filter((a) => n(a) > 0 || t.variants.find((v) => v.key === a && !/control/i.test(v.name)));
+      lines.push(row("Took the 3-month box", (a) => (offers3mo.includes(a) ? String(n(a)) : "n/a")));
+      lines.push(
+        row("Switched in Recharge (84 days)", (a) => {
+          if (!offers3mo.includes(a)) return "n/a";
+          const extra = [n(a, ["pending"]) && `${n(a, ["pending"])} waiting`, n(a, ["failed"]) && `${n(a, ["failed"])} failed`, n(a, ["reverted", "reverting"]) && `${n(a, ["reverted", "reverting"])} undone`].filter(Boolean);
+          return `${n(a, ["done"])}${extra.length ? ` (${extra.join(", ")})` : ""}`;
+        }),
+      );
+    }
     lines.push(row("Revenue (after discounts, before tax)", (a) => money(recent[a].revenue)));
     lines.push(row("Average order", (a) => money(recent[a].orders ? recent[a].revenue / recent[a].orders : 0)));
     lines.push("");
