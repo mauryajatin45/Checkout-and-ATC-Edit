@@ -50,6 +50,7 @@ function offerData(step: OfferInput, position: number) {
     subFirstPrice: nextBox ? clean(step.subFirstPrice, 20) : null,
     subRecurringPrice: nextBox ? clean(step.subRecurringPrice, 20) : null,
     subIntervalDays: clampInt(step.subIntervalDays, 1, 365, 28),
+    subVariantId: nextBox ? String(step.subVariantId || "").replace(/\D/g, "").slice(0, 30) || null : null,
     showWhen: (["always", "accepted", "declined"].includes(String(step.showWhen)) ? step.showWhen : "always") as string,
     skipIfInOrder: step.skipIfInOrder ?? true,
     showShippingNote: step.showShippingNote ?? false,
@@ -444,6 +445,7 @@ export async function offerChanges(
       firstPrice: offer.subFirstPrice || offer.variantPrice || "0",
       recurringPrice: offer.subRecurringPrice || offer.variantPrice || "0",
       intervalDays: offer.subIntervalDays,
+      subVariantId: (offer as any).subVariantId || null,
     };
     await prisma.nextBoxRequest.upsert({
       where: { referenceId_offerId: { referenceId: ctx.referenceId, offerId: offer.id } },

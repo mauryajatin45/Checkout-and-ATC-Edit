@@ -96,6 +96,26 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       return json({ error: `Import failed: ${err.message}` }, { status: 400 });
     }
   }
+  if (intent === "retry_next_box") {
+    // Failed "add to my next box" requests go back in the queue with their offer's current Recharge subscription variant.
+    const failed = await prisma.nextBoxRequest.findMany({ where: { shop: session.shop, status: "failed" } });
+    const offers = await prisma.postPurchaseOffer.findMany({
+      where: { id: { in: [...new Set(failed.map((r) => r.offerId))] } },
+      select: { id: true, subVariantId: true },
+    });
+    const sub = new Map(offers.map((o) => [o.id, o.subVariantId]));
+    let n = 0;
+    for (const r of failed) {
+      const subVariantId = sub.get(r.offerId) || null;
+      if (!subVariantId) continue; // retrying without the fix would fail the same way
+      await prisma.nextBoxRequest.update({
+        where: { id: r.id },
+        data: { status: "pending", attempts: 0, createdAt: new Date(), nextAttemptAt: new Date(), subVariantId, detail: "Retried" },
+      });
+      n++;
+    }
+    return json({ ok: true, message: n ? `${n} request(s) back in the queue` : "Nothing to retry: set a Recharge subscription variant on the offer first" });
+  }
   if (!id) return json({ error: "Missing id" }, { status: 400 });
   try {
     if (intent === "toggle") await setFunnelEnabled(session.shop, id, form.get("enabled") === "true");
@@ -336,6 +356,19 @@ export default function PostPurchaseIndex() {
                   </Badge>
                 ))}
               </InlineStack>
+              {(nextBox.counts.failed || 0) > 0 && (
+                <InlineStack>
+                  <Button
+                    onClick={() => {
+                      const fd = new FormData();
+                      fd.append("intent", "retry_next_box");
+                      submit(fd, { method: "post" });
+                    }}
+                  >
+                    {`Retry ${nextBox.counts.failed} failed (adds them to the customers' next box now)`}
+                  </Button>
+                </InlineStack>
+              )}
               {nextBox.recent.map((r) => (
                 <Text as="p" variant="bodySm" key={r.id}>
                   {`${new Date(r.createdAt).toLocaleString()} · ${r.status}${r.customerId ? ` · customer ${r.customerId}` : ""}${r.detail ? ` · ${r.detail}` : ""}`}

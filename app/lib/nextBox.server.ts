@@ -1,4 +1,5 @@
 import prisma from "../db.server";
+import { unauthenticated } from "../shopify.server";
 import {
   RechargeError,
   activeSubscriptions,
@@ -39,12 +40,27 @@ async function retryOrFail(row: { id: string; attempts: number; createdAt: Date 
 
 type Row = Awaited<ReturnType<typeof prisma.nextBoxRequest.findFirstOrThrow>>;
 
+/** The variant the Recharge subscription is created on (the offer's own, or its "Recharge subscription variant"). */
+async function subscriptionTarget(row: Row) {
+  if (!row.subVariantId) return { productId: numId(row.productId), variantId: numId(row.variantId), productTitle: row.productTitle, variantTitle: row.variantTitle };
+  const { admin } = await unauthenticated.admin(row.shop);
+  const res = await admin.graphql(
+    `#graphql
+    query($id: ID!) { productVariant(id: $id) { id title product { id title } } }`,
+    { variables: { id: `gid://shopify/ProductVariant/${numId(row.subVariantId)}` } },
+  );
+  const v = (await res.json())?.data?.productVariant;
+  if (!v) throw new Error(`Recharge subscription variant ${row.subVariantId} not found in Shopify`);
+  return { productId: numId(v.product.id), variantId: numId(v.id), productTitle: v.product.title, variantTitle: v.title };
+}
+
 async function handlePending(row: Row) {
   if (!row.customerId) return update(row.id, { status: "skipped", detail: "No customer account on the order" });
   const customer = await findCustomerByShopifyId(numId(row.customerId));
   if (!customer) return retryOrFail(row, "Customer not in Recharge yet");
   const subs = await activeSubscriptions(customer.id);
-  const product = numId(row.productId);
+  const target = await subscriptionTarget(row);
+  const product = target.productId;
   if (subs.some((s) => numId(s.external_product_id?.ecommerce) === product)) {
     return update(row.id, { status: "skipped", rechargeCustomerId: String(customer.id), detail: "Already subscribed to this product" });
   }
@@ -58,9 +74,9 @@ async function handlePending(row: Row) {
   const sub = await createSubscription({
     addressId: anchor.address_id,
     productId: product,
-    variantId: numId(row.variantId),
-    productTitle: row.productTitle,
-    variantTitle: row.variantTitle,
+    variantId: target.variantId,
+    productTitle: target.productTitle,
+    variantTitle: target.variantTitle,
     price: row.firstPrice,
     intervalDays: row.intervalDays,
     nextChargeDate: firstChargeDate,

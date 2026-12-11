@@ -312,6 +312,7 @@ export default function PostPurchaseEditor() {
         subFirstPrice: s.subFirstPrice,
         subRecurringPrice: s.subRecurringPrice,
         subIntervalDays: Number(s.subIntervalDays) || 28,
+        subVariantId: (s as any).subVariantId || null,
         productId: s.productId,
         variantId: s.variantId,
         productTitle: s.productTitle,
@@ -668,6 +669,15 @@ function StepEditor(props: {
             autoComplete="off"
           />
         </InlineGrid>
+      )}
+      {s.offerType === "next_box" && (
+        <TextField
+          label="Recharge subscription variant ID (optional)"
+          value={String((s as any).subVariantId ?? "")}
+          onChange={(v) => onChange({ subVariantId: v } as any)}
+          helpText="Only if the variant above isn't a subscription product in Recharge (it then refuses the subscription). The subscription is created on this variant instead, e.g. 67783845871857 = Zoyava Zeolite Detox Gummies for Adults · 1 Adult."
+          autoComplete="off"
+        />
       )}
 
       <TextField

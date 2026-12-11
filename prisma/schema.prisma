@@ -215,6 +215,8 @@ model PostPurchaseOffer {
   subFirstPrice   String?
   subRecurringPrice String?
   subIntervalDays Int                 @default(28)
+  // next_box: Recharge subscription variant when the offer's own variant isn't a Recharge subscription product
+  subVariantId    String?
   productId       String
   variantId       String
   productTitle    String
@@ -377,6 +379,7 @@ model NextBoxRequest {
   firstPrice             String
   recurringPrice         String
   intervalDays           Int       @default(28)
+  subVariantId           String?
   // "signed" (waiting for the buyer's accept) | "pending" | "created" (first price set) | "done" | "skipped" | "failed"
   status                 String    @default("signed")
   attempts               Int       @default(0)

@@ -20,6 +20,7 @@ export interface OfferInput {
   subFirstPrice?: string | null;
   subRecurringPrice?: string | null;
   subIntervalDays?: number;
+  subVariantId?: string | null;
   showWhen?: ShowWhen;
   skipIfInOrder?: boolean;
   showShippingNote?: boolean;
