@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Badge, Banner, BlockStack, Box, Button, ButtonGroup, Card, DataTable, InlineStack, Text } from "@shopify/polaris";
+import { useSearchParams } from "@remix-run/react";
+import { Badge, Banner, BlockStack, Box, Button, ButtonGroup, Card, DataTable, InlineStack, Select, Text } from "@shopify/polaris";
 
 /* Net contribution scorecard, funnel by arm, guardrails, retention and cuts for one A/B test. */
 
@@ -33,6 +34,24 @@ const PNL_ROWS: Array<[string, string, "money" | "num" | "pct"]> = [
 ];
 
 export function ContributionReport({ report, experimentId, isPostPurchase }: { report: any; experimentId: string; isPostPurchase: boolean }) {
+  const [params, setParams] = useSearchParams();
+  const period = params.get("period") || "all";
+  const segment = params.get("segment") || "";
+  const setFilter = (k: string, v: string) => {
+    const next = new URLSearchParams(params);
+    if (!v || v === "all") next.delete(k);
+    else next.set(k, v);
+    setParams(next, { preventScrollReset: true });
+  };
+  const segOptions = [
+    { label: "All visitors and buyers", value: "" },
+    ...(report.segments?.device || []).map((d: string) => ({ label: `Device: ${d}`, value: `device:${d}` })),
+    { label: "New visitors", value: "returning:new" },
+    { label: "Returning visitors", value: "returning:returning" },
+    { label: "English page", value: "lang:en" },
+    { label: "Spanish page", value: "lang:es" },
+    ...(report.segments?.campaign || []).map((c: string) => ({ label: `Campaign: ${c}`, value: `campaign:${c}` })),
+  ];
   const [win, setWin] = useState("0");
   const [cut, setCut] = useState(0);
   if (!report) return null;
@@ -88,7 +107,7 @@ export function ContributionReport({ report, experimentId, isPostPurchase }: { r
             <Button
               variant="plain"
               onClick={async () => {
-                const res = await fetch(`/app/experiments/${experimentId}/export`);
+                const res = await fetch(`/app/experiments/${experimentId}/export?${params.toString()}`);
                 const url = URL.createObjectURL(await res.blob());
                 const a = document.createElement("a");
                 a.href = url;
@@ -100,6 +119,28 @@ export function ContributionReport({ report, experimentId, isPostPurchase }: { r
               Export orders (CSV)
             </Button>
           </InlineStack>
+        </InlineStack>
+        <InlineStack gap="300" blockAlign="center" wrap>
+          <ButtonGroup variant="segmented">
+            {[
+              ["all", "Since start"],
+              ["24h", "Last 24 hours"],
+              ["7d", "Last 7 days"],
+              ["30d", "Last 30 days"],
+            ].map(([k, label]) => (
+              <Button key={k} pressed={period === k} onClick={() => setFilter("period", k)}>
+                {label}
+              </Button>
+            ))}
+          </ButtonGroup>
+          <div style={{ minWidth: 220 }}>
+            <Select label="Segment" labelHidden options={segOptions} value={segment} onChange={(v) => setFilter("segment", v)} />
+          </div>
+          {report.filters?.applied && (
+            <Text as="span" variant="bodySm" tone="subdued">
+              Filtered view. The decision and sample size always use the whole test.
+            </Text>
+          )}
         </InlineStack>
         {!report.costsReady && (
           <Banner tone="warning">Unit costs aren't set yet, so contribution is revenue only. Add them under Costs.</Banner>

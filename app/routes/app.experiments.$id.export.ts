@@ -5,7 +5,11 @@ import { contributionCsv } from "../lib/contribution.server";
 /** Event-level CSV of a test: one row per order (first orders and renewals) with arm and contribution parts. */
 export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
-  const csv = await contributionCsv(session.shop, params.id!);
+  const q = new URL(request.url).searchParams;
+  const csv = await contributionCsv(session.shop, params.id!, {
+    period: (["24h", "7d", "30d"].includes(String(q.get("period"))) ? q.get("period") : "all") as any,
+    segment: q.get("segment") || null,
+  });
   return new Response("﻿" + csv, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",

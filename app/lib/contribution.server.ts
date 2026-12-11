@@ -101,7 +101,15 @@ export function orderContribution(o: OrderRow, c: Costs) {
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
 
-export async function contributionReport(shop: string, experimentId: string) {
+/** Report filters: a period (by order / visit date) and one segment ("device:mobile", "lang:es", "returning:new", "campaign:x"). */
+export interface ReportFilters {
+  period?: "all" | "24h" | "7d" | "30d";
+  segment?: string | null;
+}
+const PERIOD_HOURS: Record<string, number> = { "24h": 24, "7d": 168, "30d": 720 };
+
+export async function contributionReport(shop: string, experimentId: string, filters: ReportFilters = {}) {
+  const filtered = (!!filters.period && filters.period !== "all" && !!PERIOD_HOURS[filters.period]) || !!filters.segment;
   const exp = await prisma.experiment.findFirst({ where: { id: experimentId, shop }, include: { variants: { orderBy: { position: "asc" } } } });
   if (!exp) return null;
   const costsRow = await getCosts(shop);
@@ -110,16 +118,39 @@ export async function contributionReport(shop: string, experimentId: string) {
   const control = arms[0];
   const now = Date.now();
 
-  const [orders, visitors, subs, checkouts, surveys] = await Promise.all([
+  const testStart = exp.startedAt || exp.createdAt;
+  const periodFrom =
+    filters.period && PERIOD_HOURS[filters.period] ? new Date(Math.max(testStart.getTime(), now - PERIOD_HOURS[filters.period] * 3600000)) : testStart;
+  const [ordersAll, visitorsAll, subs, checkouts, surveys] = await Promise.all([
     prisma.experimentOrder.findMany({ where: { experimentId: exp.id } }),
     prisma.experimentVisitor.findMany({
       where: { experimentId: exp.id },
-      select: { visitorId: true, variant: true, device: true, returning: true, campaign: true, atcAt: true },
+      select: { visitorId: true, variant: true, device: true, returning: true, campaign: true, atcAt: true, createdAt: true, page: true },
     }),
     prisma.experimentSub.findMany({ where: { experimentId: exp.id, tagStatus: "tagged" } }),
-    prisma.experimentCheckout.findMany({ where: { shop, ab: { contains: `${exp.key}:` }, createdAt: { gte: exp.startedAt || exp.createdAt } }, select: { ab: true } }),
-    prisma.surveyResponse.findMany({ where: { shop, ab: { contains: `${exp.key}:` } }, select: { ab: true } }),
+    prisma.experimentCheckout.findMany({ where: { shop, ab: { contains: `${exp.key}:` }, createdAt: { gte: periodFrom } }, select: { ab: true } }),
+    prisma.surveyResponse.findMany({ where: { shop, ab: { contains: `${exp.key}:` }, createdAt: { gte: periodFrom } }, select: { ab: true } }),
   ]);
+  // Filters: period on order / visit dates, segment on the visitor (device, new/returning, campaign) or the order (language).
+  const [segDim, ...segRest] = String(filters.segment || "").split(":");
+  const segVal = segRest.join(":");
+  const visitorOf = new Map(visitorsAll.map((v) => [v.visitorId, v]));
+  const visitorSeg = (v: { device: string | null; returning: boolean | null; campaign: string | null; page: string | null } | undefined, lang?: string | null) => {
+    if (!filters.segment) return true;
+    if (segDim === "lang") return (lang ?? (/gomitas|ninos|niños/i.test(v?.page || "") ? "es" : "en")) === segVal;
+    if (!v) return false;
+    if (segDim === "device") return (v.device || "unknown") === segVal;
+    if (segDim === "returning") return (v.returning === true ? "returning" : v.returning === false ? "new" : "unknown") === segVal;
+    if (segDim === "campaign") return (v.campaign || "(none)") === segVal;
+    return true;
+  };
+  const visitors = visitorsAll.filter((v) => v.createdAt >= periodFrom && visitorSeg(v));
+  const firstIds = new Set(
+    ordersAll
+      .filter((o) => o.kind === "first" && o.createdAt >= periodFrom && visitorSeg(visitorOf.get(o.visitorId || ""), o.lang === "es" ? "es" : "en"))
+      .map((o) => o.orderId),
+  );
+  const orders = ordersAll.filter((o) => (o.kind === "first" ? firstIds.has(o.orderId) : !!o.parentOrderId && firstIds.has(o.parentOrderId)));
 
   const firsts = orders.filter((o) => o.kind === "first" && !o.excluded);
   const renewalsByParent = new Map<string, OrderRow[]>();
@@ -206,7 +237,7 @@ export async function contributionReport(shop: string, experimentId: string) {
   const events = funnelIds.length
     ? await prisma.postPurchaseEvent.groupBy({
         by: ["funnelId", "offerId", "type"],
-        where: { funnelId: { in: funnelIds }, createdAt: { gte: exp.startedAt || exp.createdAt } },
+        where: { funnelId: { in: funnelIds }, createdAt: { gte: periodFrom } },
         _count: { _all: true },
       })
     : [];
@@ -396,7 +427,7 @@ export async function contributionReport(shop: string, experimentId: string) {
   const acceptRevenue = new Map<string, number>(); // referenceId (checkout token) -> accepted upsell revenue
   if (funnelIds.length) {
     const acc = await prisma.postPurchaseEvent.findMany({
-      where: { funnelId: { in: funnelIds }, type: "accept", createdAt: { gte: exp.startedAt || exp.createdAt } },
+      where: { funnelId: { in: funnelIds }, type: "accept", createdAt: { gte: periodFrom } },
       select: { referenceId: true, revenue: true },
     });
     for (const e of acc) if (e.referenceId) acceptRevenue.set(e.referenceId, (acceptRevenue.get(e.referenceId) || 0) + (e.revenue || 0));
@@ -436,15 +467,25 @@ export async function contributionReport(shop: string, experimentId: string) {
     };
   });
 
+  // The ship / kill call and the sample always use the whole test (pre-registered), never a filtered slice.
+  const full: any = filtered ? await contributionReport(shop, experimentId) : null;
+  const segments = {
+    device: [...new Set(visitorsAll.map((v) => v.device || "unknown"))],
+    returning: ["new", "returning"],
+    lang: ["en", "es"],
+    campaign: [...new Set(visitorsAll.map((v) => v.campaign || "(none)"))].slice(0, 20),
+  };
   return {
+    filters: { period: filters.period || "all", segment: filters.segment || null, from: periodFrom.toISOString(), applied: filtered },
+    segments,
     arms,
     control,
-    decision,
+    decision: full ? full.decision : decision,
     pnl,
     exposures: Object.fromEntries(arms.map((a, i) => [a, exposures[i]])),
     costsReady: costsConfigured(costsRow),
     scorecard,
-    sample: { targetN, preRegistered: !!exp.sampleSizePerArm, minBuyers, reachedPct: targetN ? Math.min(100, Math.round((minBuyers / targetN) * 1000) / 10) : null, daysRun, minDays: exp.minDays },
+    sample: full ? full.sample : { targetN, preRegistered: !!exp.sampleSizePerArm, minBuyers, reachedPct: targetN ? Math.min(100, Math.round((minBuyers / targetN) * 1000) / 10) : null, daysRun, minDays: exp.minDays },
     funnel,
     retention,
     guardrails,
@@ -454,7 +495,7 @@ export async function contributionReport(shop: string, experimentId: string) {
 }
 
 /** Event-level CSV: one row per order (first orders and renewals), with the contribution parts. */
-export async function contributionCsv(shop: string, experimentId: string) {
+export async function contributionCsv(shop: string, experimentId: string, filters: ReportFilters = {}) {
   const exp = await prisma.experiment.findFirst({ where: { id: experimentId, shop } });
   if (!exp) return "";
   const costsRow = await getCosts(shop);
@@ -463,6 +504,27 @@ export async function contributionCsv(shop: string, experimentId: string) {
     prisma.experimentOrder.findMany({ where: { experimentId: exp.id }, orderBy: { createdAt: "asc" } }),
     prisma.experimentVisitor.findMany({ where: { experimentId: exp.id } }),
   ]);
+  // Same filters as the report: keep the first orders (and their renewals) in the period / segment.
+  if ((filters.period && PERIOD_HOURS[filters.period]) || filters.segment) {
+    const r: any = await contributionReport(shop, experimentId, filters);
+    const from = new Date(r?.filters?.from || 0);
+    const [d, ...rest] = String(filters.segment || "").split(":");
+    const val = rest.join(":");
+    const vm = new Map(visitors.map((v) => [v.visitorId, v]));
+    const keep = (o: (typeof orders)[number]) => {
+      const v = vm.get(o.visitorId || "");
+      if (o.createdAt < from) return false;
+      if (!filters.segment) return true;
+      if (d === "lang") return (o.lang === "es" ? "es" : "en") === val;
+      if (!v) return false;
+      if (d === "device") return (v.device || "unknown") === val;
+      if (d === "returning") return (v.returning === true ? "returning" : v.returning === false ? "new" : "unknown") === val;
+      if (d === "campaign") return (v.campaign || "(none)") === val;
+      return true;
+    };
+    const ids = new Set(orders.filter((o) => o.kind === "first" && keep(o)).map((o) => o.orderId));
+    orders.splice(0, orders.length, ...orders.filter((o) => (o.kind === "first" ? ids.has(o.orderId) : !!o.parentOrderId && ids.has(o.parentOrderId))));
+  }
   const vmap = new Map(visitors.map((v) => [v.visitorId, v]));
   const funnelIdsCsv = (await prisma.experimentVariant.findMany({ where: { experimentId: exp.id }, select: { funnelIds: true } })).flatMap((v) =>
     parseJsonArray<string>(v.funnelIds),
