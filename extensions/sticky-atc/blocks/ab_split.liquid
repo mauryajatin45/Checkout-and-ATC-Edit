@@ -10,6 +10,7 @@
     weight. Same formula as app/lib/experiments.shared.ts.
   - Page tagging for PDP tests: <html data-zv-ab-KEY="B">, window.zvAB = { KEY: "B" }, and elements with class
     zv-ab-KEY-B show only to group B (any other group's elements are hidden).
+  - Test link: ?zv_force=testKey:GROUP forces a group for this browser and stops it being counted (tester).
   - The groups go to the cart as the _zv_ab attribute (order + post-purchase page) with the visitor id (_zv_vid), and
     a beacon counts the visitor once per test (/apps/checkout-atc/api/ab/visit) with device, new/returning and the
     first-touch utm_campaign, plus the first add to cart (funnel step).
@@ -93,6 +94,18 @@
         }
 
         var saved = parse(getCookie("zv_ab"));
+        // Test link: ?zv_force=testKey:GROUP puts this browser in that group and marks it as a tester (30 days),
+        // so its visits and adds to cart are never counted in the report.
+        var tester = getCookie("zv_tester") === "1";
+        try {
+          var force = new URLSearchParams(location.search).get("zv_force");
+          var fm = force && force.match(/^([a-z0-9-]{1,40}):([A-Z0-9]{1,8})$/i);
+          if (fm) {
+            saved[fm[1]] = fm[2].toUpperCase();
+            tester = true;
+            document.cookie = "zv_tester=1; path=/; max-age=" + 30 * 86400 + "; SameSite=Lax";
+          }
+        } catch (e) {}
         var running = {};
         var entered = [];
         (C.tests || []).forEach(function (t) {
@@ -126,7 +139,8 @@
 
         var attr = Object.keys(groups).map(function (k) { return k + ":" + groups[k]; }).join("|");
 
-        // Count the visitor once per test (on a test page).
+        // Count the visitor once per test (on a test page). Testers are never counted.
+        if (tester) entered = [];
         entered.forEach(function (k) {
           var seenKey = "zv_ab_seen_" + k;
           var seen = "";
@@ -149,7 +163,7 @@
           }
         }
         // First add to cart per test (funnel step), from fetch / XHR calls to /cart/add or a classic form submit.
-        var testKeys = Object.keys(groups);
+        var testKeys = tester ? [] : Object.keys(groups);
         if (testKeys.length) {
           var atcSent = false;
           var atc = function () {
