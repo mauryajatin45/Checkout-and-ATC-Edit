@@ -401,6 +401,15 @@ export const NEXT_BOX_METAFIELD = { namespace: "checkout_and_atc", key: "next_bo
  * A "next_box" offer charges nothing: it only tags the order and queues the subscription for the customer
  * named in the signed post-purchase token.
  */
+async function isFreeTestCustomer(shop: string, customerId: string) {
+  const c = await prisma.experimentCosts.findUnique({ where: { shop }, select: { freeTestCustomerIds: true } });
+  return String(c?.freeTestCustomerIds || "")
+    .split(/[,\s]+/)
+    .map((x) => x.replace(/\D/g, ""))
+    .filter(Boolean)
+    .includes(String(customerId).replace(/\D/g, ""));
+}
+
 export async function offerChanges(
   shopDomain: string,
   offerId: string,
@@ -486,6 +495,10 @@ export async function offerChanges(
   };
   if (offer.discountPercent > 0) {
     change.discount = { value: offer.discountPercent, valueType: "percentage", title: offer.discountTitle };
+  }
+  // Test customers (A/B Tests → Costs): upsells are free, so test orders run end to end without a real charge.
+  if (ctx.customerId && (await isFreeTestCustomer(shopDomain, numericId(ctx.customerId)))) {
+    change.discount = { value: 100, valueType: "percentage", title: "Internal test" };
   }
   return { offer, quantity: qty, changes: [change] };
 }

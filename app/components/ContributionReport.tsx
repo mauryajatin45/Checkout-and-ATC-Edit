@@ -86,6 +86,32 @@ export function ContributionReport({ report, experimentId, isPostPurchase }: { r
           </Banner>
         )}
 
+        {report.decision && (
+          <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+            <BlockStack gap="150">
+              <InlineStack gap="200" blockAlign="center">
+                <Text as="h3" variant="headingSm">Decision · {report.decision.stage}</Text>
+                <Badge>{`Stage 1 = day-30 contribution · bar ${report.decision.shipBar}%`}</Badge>
+              </InlineStack>
+              {report.decision.arms.map((d: any) => (
+                <Text as="p" variant="bodySm" key={d.arm}>
+                  <b>{d.arm}</b>: {d.status}
+                  {d.pBeat !== null ? ` · P(beats control) ${d.pBeat}%` : ""}
+                </Text>
+              ))}
+              {report.decision.pick ? (
+                <Text as="p" variant="bodySm">
+                  <b>Pick: {report.decision.pick}</b> · {report.decision.pickWhy}
+                </Text>
+              ) : (
+                <Text as="p" variant="bodySm" tone="subdued">
+                  No call yet. Looks at 33% / 66% / 100% of the sample; before full sample an arm stops only at ≥ 99.5% or on a guardrail breach.
+                </Text>
+              )}
+            </BlockStack>
+          </Box>
+        )}
+
         <InlineStack gap="300" blockAlign="center">
           <ButtonGroup variant="segmented">
             {WINDOWS.map((w) => (
@@ -114,7 +140,7 @@ export function ContributionReport({ report, experimentId, isPostPurchase }: { r
           {report.excludedOrders > 0 && <Text as="span" variant="bodySm" tone="subdued">{report.excludedOrders} internal/test orders left out</Text>}
         </InlineStack>
         <Text as="p" tone="subdued" variant="bodySm">
-          Ship if P(beats control) ≥ 95% with no guardrail breach; kill at ≥ 90% worse or any breach; flat at full sample = keep control. Top 1% of buyers capped. Look daily at guardrails only.
+          Ship at full sample if P(beats control) ≥ 95% with no guardrail breach (≥ 99.5% at the 33% / 66% looks); kill at ≥ 90% worse or any breach; both arms win → higher contribution per buyer, too close → A; flat → keep control. Top 1% of buyers capped. Daily checks are for guardrails only.
         </Text>
 
         <Box>

@@ -326,6 +326,8 @@ export async function createKidsThreeMonthTest(shop: string, admin: Admin, opts:
     name: "Kids post-purchase: 3-month box at $29.99 (A) vs $24.99 (B) per bag vs current flow",
     code: "ZOY-PP-001",
     minDays: 14,
+    // Brief v2: ~3,200 buyers per arm; the report can raise it to ~4,800 from live variance.
+    sampleSizePerArm: 3200,
     type: "post_purchase",
     pages: [PAGES.en, PAGES.es],
     trafficPercent: 100,

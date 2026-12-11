@@ -38,6 +38,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   data.postageTiers = String(form.get("postageTiers") || "").slice(0, 500) || null;
   data.internalEmails = String(form.get("internalEmails") || "").slice(0, 4000) || null;
   data.internalTags = String(form.get("internalTags") || "").slice(0, 1000) || null;
+  data.freeTestCustomerIds = String(form.get("freeTestCustomerIds") || "").replace(/[^0-9,\s]/g, "").slice(0, 1000) || null;
   await prisma.experimentCosts.upsert({ where: { shop: session.shop }, create: { shop: session.shop, ...data }, update: data });
   return json({ ok: true });
 };
@@ -53,6 +54,7 @@ export default function Costs() {
   const [tiers, setTiers] = useState((costs as any)?.postageTiers || "");
   const [emails, setEmails] = useState(costs?.internalEmails || "");
   const [tags, setTags] = useState(costs?.internalTags || "test, internal");
+  const [testIds, setTestIds] = useState((costs as any)?.freeTestCustomerIds || "");
   useEffect(() => {
     if (saved?.ok) (window as any).shopify?.toast?.show?.("Saved");
   }, [saved]);
@@ -62,6 +64,7 @@ export default function Costs() {
     fd.append("postageTiers", tiers);
     fd.append("internalEmails", emails);
     fd.append("internalTags", tags);
+    fd.append("freeTestCustomerIds", testIds);
     submit(fd, { method: "post" });
   };
   return (
@@ -107,6 +110,13 @@ export default function Costs() {
               <Text as="p" tone="subdued">Left out of every number (Shopify test orders always are).</Text>
               <TextField label="Emails" value={emails} onChange={setEmails} multiline={2} helpText="Comma separated. @domain.com excludes a whole domain." autoComplete="off" />
               <TextField label="Order tags" value={tags} onChange={setTags} helpText="Comma separated, e.g. test, internal." autoComplete="off" />
+              <TextField
+                label="Free post-purchase upsells for these customer ids"
+                value={testIds}
+                onChange={setTestIds}
+                helpText="Shopify customer ids (numbers, comma separated). Their upsells are charged $0, for test orders. Their orders should also be in the emails above so they stay out of the report."
+                autoComplete="off"
+              />
             </BlockStack>
           </Card>
         </Layout.Section>
