@@ -175,10 +175,12 @@ export async function contributionReport(shop: string, experimentId: string) {
     return row;
   });
 
-  // Sample size: pre-registered, or estimated for a 10% change in day-0 contribution per buyer vs control.
+  // Sample size per arm. Pre-registered N (brief: ~3,200) is the floor; once there's data, live variance of contribution
+  // per buyer (10% change vs control) can raise it, up to 1.5x (brief: up to ~4,800). No brief: the estimate alone.
   const d0All = Object.values(valuesByWindow[0]).flat();
-  const estimatedN = requiredN(variance(d0All), Math.abs(mean(valuesByWindow[0][control] || [])) * 0.1);
-  const targetN = exp.sampleSizePerArm || estimatedN;
+  const estimatedN = d0All.length >= 200 ? requiredN(variance(d0All), Math.abs(mean(valuesByWindow[0][control] || [])) * 0.1) : null;
+  const pre = exp.sampleSizePerArm || null;
+  const targetN = pre ? Math.min(Math.round(pre * 1.5), Math.max(pre, estimatedN || pre)) : estimatedN;
   const minBuyers = Math.min(...arms.map((a) => buyersByArm[a]));
   const daysRun = exp.startedAt ? Math.floor(((exp.endedAt?.getTime() || now) - exp.startedAt.getTime()) / DAY) : 0;
 
@@ -235,10 +237,10 @@ export async function contributionReport(shop: string, experimentId: string) {
         { step: "Added to cart", count: vs.filter((v) => v.atcAt).length },
         { step: "Checkouts", count: checkouts.filter((c) => c.ab.split("|").includes(`${exp.key}:${a}`)).length },
         { step: "Orders", count: os.length },
-        { step: "Offer 1 shown", count: stepCount(a, 1, "view") },
-        { step: "Offer 1 accepted", count: stepCount(a, 1, "accept") },
-        { step: "Offer 2 shown", count: stepCount(a, 2, "view") },
-        { step: "Offer 2 accepted", count: stepCount(a, 2, "accept") },
+        { step: "Post-purchase page loaded (exposure)", count: stepCount(a, 1, "view") },
+        { step: "First offer accepted", count: stepCount(a, 1, "accept") },
+        { step: "Second offer shown", count: stepCount(a, 2, "view") },
+        { step: "Second offer accepted", count: stepCount(a, 2, "accept") },
         { step: "Survey answered", count: surveys.filter((s) => String(s.ab || "").split("|").includes(`${exp.key}:${a}`)).length },
         { step: "Refunded or cancelled", count: os.filter((o) => o.refunded > 0 || o.cancelled).length },
         { step: "Subscription active at day 84", count: matured84.filter((o) => activeAt(o, 84)).length, of: matured84.filter((o) => activeAt(o, 84) !== null).length },
@@ -285,9 +287,17 @@ export async function contributionReport(shop: string, experimentId: string) {
     }),
   );
   const weights = exp.variants.map((v) => v.weight);
+  const fmtP = (p: number | null) => (p === null ? "–" : `p = ${p < 0.001 ? p.toExponential(1) : p.toFixed(3)}`);
+  // Exposure (brief v2) = the post-purchase page loading, in every arm: step 1 is shown on every load (control's step 1
+  // is offer 2, A/B's is the 3-month offer), so step-1 views per arm are page loads.
+  const exposures = arms.map((a) => stepCount(a, 1, "view"));
+  const srmExposure = exp.type === "post_purchase" ? srmPValue(exposures, weights) : null;
   const srm = srmPValue(arms.map((a) => visitorsByArm[a]), weights);
   const guardrails = [
-    { name: "Sample ratio (visitors vs planned split)", value: srm === null ? "–" : `p = ${srm < 0.001 ? srm.toExponential(1) : srm.toFixed(3)}`, breach: srm !== null && srm < 0.001, arms: null as any },
+    ...(exp.type === "post_purchase"
+      ? [{ name: "Sample ratio (post-purchase page loads vs planned split)", value: `${exposures.join(" / ")} · ${fmtP(srmExposure)}`, breach: srmExposure !== null && srmExposure < 0.001, arms: null as any }]
+      : []),
+    { name: "Sample ratio (visitors vs planned split)", value: `${arms.map((a) => visitorsByArm[a]).join(" / ")} · ${fmtP(srm)}`, breach: srm !== null && srm < 0.001, arms: null as any },
     ...arms
       .filter((a) => a !== control)
       .flatMap((a) => {
@@ -336,9 +346,55 @@ export async function contributionReport(shop: string, experimentId: string) {
     return { dim, rows };
   });
 
+  // Decision (brief v2), on Stage 1 = 30-day contribution per buyer. Looks at 33% / 66% / 100% of N only: before full N
+  // an arm stops only for a clear win (P >= 99.5%) or a breach; at full N (and the minimum days) ship at P >= 95%.
+  const reached = targetN ? minBuyers / targetN : 0;
+  const fullN = reached >= 1 && daysRun >= exp.minDays;
+  const stage = fullN ? "Full sample" : reached >= 0.66 ? "Look 2 (66%)" : reached >= 0.33 ? "Look 1 (33%)" : "Before the first look";
+  const shipBar = fullN ? 95 : 99.5;
+  const breachedArms = new Set(guardrails.filter((g) => g.breach && g.arms).map((g) => g.arms));
+  const anySplitBreach = guardrails.some((g) => g.breach && !g.arms);
+  const stage1 = scorecard.map((r: any) => ({ arm: r.arm, ...r.windows[30] }));
+  const decisionArms = stage1
+    .filter((r) => r.arm !== control)
+    .map((r) => {
+      let status = "Keep running";
+      if (anySplitBreach) status = "Stop: split check failed";
+      else if (breachedArms.has(r.arm)) status = "Stop: guardrail breach";
+      else if (r.pBeat !== null && 100 - r.pBeat >= 90 && stage !== "Before the first look") status = "Kill: ≥ 90% worse than control";
+      else if (r.pBeat !== null && r.pBeat >= shipBar && stage !== "Before the first look") status = `Winner candidate (P ${r.pBeat}% ≥ ${shipBar}%)`;
+      else if (fullN) status = "Flat at full sample";
+      return { arm: r.arm, status, pBeat: r.pBeat, perBuyer: r.perBuyer };
+    });
+  const winners = decisionArms.filter((d) => d.status.startsWith("Winner"));
+  let pick: string | null = null;
+  let pickWhy = "";
+  if (winners.length === 1) {
+    pick = winners[0].arm;
+    pickWhy = "Only arm past the bar.";
+  } else if (winners.length > 1) {
+    // Both beat control: higher contribution per buyer, unless too close to call -> the first test arm (A, less discount).
+    const first = arms.filter((a) => a !== control)[0];
+    const best = [...winners].sort((x, y) => y.perBuyer - x.perBuyer)[0];
+    const h2h = best.arm === first ? null : welch(valuesByWindow[30][best.arm], valuesByWindow[30][first]);
+    if (best.arm === first || (h2h && h2h.pBeat >= 0.95)) {
+      pick = best.arm;
+      pickWhy = "Higher contribution per buyer.";
+    } else {
+      pick = first;
+      pickWhy = `Too close to call (P ${h2h ? Math.round(h2h.pBeat * 1000) / 10 : "–"}%), so ${first}: less discount locked in.`;
+    }
+  } else if (fullN && decisionArms.every((d) => d.status === "Flat at full sample")) {
+    pick = control;
+    pickWhy = "Flat at full sample: keep control and log the learning.";
+  }
+  const decision = { stage, shipBar, window: 30, arms: decisionArms, pick, pickWhy };
+
   return {
     arms,
     control,
+    decision,
+    exposures: Object.fromEntries(arms.map((a, i) => [a, exposures[i]])),
     costsReady: costsConfigured(costsRow),
     scorecard,
     sample: { targetN, preRegistered: !!exp.sampleSizePerArm, minBuyers, reachedPct: targetN ? Math.min(100, Math.round((minBuyers / targetN) * 1000) / 10) : null, daysRun, minDays: exp.minDays },

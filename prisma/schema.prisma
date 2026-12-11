@@ -574,6 +574,8 @@ model ExperimentCosts {
   // Orders from these emails / with these tags are internal or test orders (comma separated)
   internalEmails   String?  @db.Text
   internalTags     String?  @db.Text
+  // Shopify customer ids (comma separated) whose post-purchase upsells are free, for end-to-end test orders
+  freeTestCustomerIds String? @db.Text
   updatedAt        DateTime @updatedAt
 }
 
