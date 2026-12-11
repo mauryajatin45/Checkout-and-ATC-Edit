@@ -558,6 +558,12 @@ model ExperimentSub {
   attempts       Int       @default(0)
   nextAttemptAt  DateTime  @default(now())
   checkedAt      DateTime?
+  // Snapshot from Recharge (refreshed daily): what renews, at what price, when
+  nextChargeAt   String?
+  price          Float?
+  quantity       Int?
+  variantTitle   String?
+  intervalDays   Int?
   createdAt      DateTime  @default(now())
 
   @@unique([orderId, experimentId, subscriptionId])

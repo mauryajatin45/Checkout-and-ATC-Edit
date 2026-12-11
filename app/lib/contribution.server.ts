@@ -467,6 +467,44 @@ export async function contributionReport(shop: string, experimentId: string, fil
     };
   });
 
+  // Orders in this test (newest first): group, what the post-purchase page offered and took, and the subscription that renews.
+  const recentFirsts = [...firsts].sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime()).slice(0, 150);
+  const tokens = recentFirsts.map((o) => o.checkoutToken).filter(Boolean) as string[];
+  const [ppEvents, offerRows] = await Promise.all([
+    tokens.length && funnelIds.length
+      ? prisma.postPurchaseEvent.findMany({
+          where: { funnelId: { in: funnelIds }, referenceId: { in: tokens }, type: { in: ["view", "accept", "decline"] } },
+          select: { referenceId: true, offerId: true, type: true, revenue: true },
+        })
+      : Promise.resolve([] as Array<{ referenceId: string | null; offerId: string | null; type: string; revenue: number | null }>),
+    funnelIds.length
+      ? prisma.postPurchaseOffer.findMany({ where: { funnelId: { in: funnelIds } }, select: { id: true, productTitle: true, variantTitle: true } })
+      : Promise.resolve([] as Array<{ id: string; productTitle: string; variantTitle: string | null }>),
+  ]);
+  const offerName = new Map(offerRows.map((o) => [o.id, o.productTitle]));
+  const orderList = recentFirsts.map((o) => {
+    const ev = ppEvents.filter((e) => e.referenceId === o.checkoutToken);
+    const shown = [...new Set(ev.filter((e) => e.type === "view" && e.offerId).map((e) => offerName.get(e.offerId!) || "offer"))];
+    const taken = ev.filter((e) => e.type === "accept");
+    const sub = (subsByOrder.get(o.orderId) || [])[0] as any;
+    return {
+      orderId: o.orderId,
+      name: o.orderName,
+      createdAt: o.createdAt.toISOString(),
+      arm: o.variant,
+      lang: o.lang,
+      kids: o.kids,
+      charged: o.total,
+      cancelled: o.cancelled,
+      refunded: o.refunded,
+      offerShown: shown,
+      offerTaken: taken.map((e) => ({ name: offerName.get(e.offerId || "") || "offer", revenue: e.revenue || 0 })),
+      sub: sub
+        ? { variant: sub.variantTitle, quantity: sub.quantity, price: sub.price, everyDays: sub.intervalDays, nextCharge: sub.nextChargeAt, status: sub.status }
+        : null,
+    };
+  });
+
   // The ship / kill call and the sample always use the whole test (pre-registered), never a filtered slice.
   const full: any = filtered ? await contributionReport(shop, experimentId) : null;
   const segments = {
@@ -482,6 +520,7 @@ export async function contributionReport(shop: string, experimentId: string, fil
     control,
     decision: full ? full.decision : decision,
     pnl,
+    orders: orderList,
     exposures: Object.fromEntries(arms.map((a, i) => [a, exposures[i]])),
     costsReady: costsConfigured(costsRow),
     scorecard,

@@ -241,6 +241,37 @@ export function ContributionReport({ report, experimentId, isPostPurchase }: { r
           </Box>
         )}
 
+        {Array.isArray(report.orders) && report.orders.length > 0 && (
+          <Box>
+            <BlockStack gap="200">
+              <Text as="h3" variant="headingSm">Orders in this test (newest {report.orders.length})</Text>
+              <div style={{ overflowX: "auto" }}>
+                <DataTable
+                  columnContentTypes={["text", "text", "text", "numeric", "text", "text", "text", "text"]}
+                  headings={["Order", "Group", "Placed (IST)", "Charged", "Post-purchase", "Renews as", "Next charge", "Status"]}
+                  rows={report.orders.map((o: any) => [
+                    <a key={o.orderId} href={`shopify://admin/orders/${o.orderId}`} target="_top">{o.name || o.orderId}</a>,
+                    `${o.arm}${o.lang === "es" ? " · ES" : " · EN"}`,
+                    new Date(o.createdAt).toLocaleString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }),
+                    money(o.charged),
+                    o.offerTaken.length
+                      ? `Took: ${o.offerTaken.map((t: any) => `${t.name} ${money(t.revenue)}`).join(", ")}`
+                      : o.offerShown.length
+                        ? `Shown, declined: ${o.offerShown.join(", ")}`
+                        : "Not shown",
+                    o.sub ? `${o.sub.variant || "–"}${o.sub.quantity > 1 ? ` ×${o.sub.quantity}` : ""} · ${money(o.sub.price)} every ${o.sub.everyDays ?? "–"} days` : "No subscription found yet",
+                    o.sub?.nextCharge || "–",
+                    o.cancelled ? "Cancelled" : o.refunded > 0 ? `Refunded ${money(o.refunded)}` : o.sub?.status || "Paid",
+                  ])}
+                />
+              </div>
+              <Text as="p" variant="bodySm" tone="subdued">
+                Subscription details come from Recharge and refresh every 6 hours. "Not shown" usually means the buyer paid with PayPal / Apple Pay / Shop Pay Installments, where Shopify skips the post-purchase page.
+              </Text>
+            </BlockStack>
+          </Box>
+        )}
+
         <Box>
           <BlockStack gap="200">
             <Text as="h3" variant="headingSm">Funnel by arm</Text>
