@@ -520,11 +520,13 @@ export async function confirmNextBox(referenceId: string, offerId: string) {
 
 export async function nextBoxSummary(shopDomain: string) {
   const since = new Date(Date.now() - 30 * 86400000);
-  const [groups, recent] = await Promise.all([
+  const [groups, recent, stuck] = await Promise.all([
     prisma.nextBoxRequest.groupBy({ by: ["status"], where: { shop: shopDomain, createdAt: { gte: since } }, _count: { _all: true } }),
     prisma.nextBoxRequest.findMany({ where: { shop: shopDomain, status: { not: "signed" } }, orderBy: { createdAt: "desc" }, take: 8 }),
+    prisma.nextBoxRequest.count({ where: { shop: shopDomain, status: "pending", detail: { startsWith: "Waiting for RECHARGE_API_TOKEN" } } }),
   ]);
   return {
+    stuck,
     counts: Object.fromEntries(groups.map((g) => [g.status, g._count._all])) as Record<string, number>,
     recent: recent.map((r) => ({
       id: r.id,

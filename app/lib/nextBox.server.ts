@@ -55,6 +55,14 @@ async function subscriptionTarget(row: Row) {
 }
 
 async function handlePending(row: Row) {
+  // Rows queued before the offer had a "Recharge subscription variant" take the offer's current one.
+  if (!row.subVariantId) {
+    const offer = await prisma.postPurchaseOffer.findUnique({ where: { id: row.offerId }, select: { subVariantId: true } });
+    if (offer?.subVariantId) {
+      await update(row.id, { subVariantId: offer.subVariantId });
+      row = { ...row, subVariantId: offer.subVariantId };
+    }
+  }
   if (!row.customerId) return update(row.id, { status: "skipped", detail: "No customer account on the order" });
   const customer = await findCustomerByShopifyId(numId(row.customerId));
   if (!customer) return retryOrFail(row, "Customer not in Recharge yet");
@@ -114,6 +122,7 @@ export async function processNextBoxRequests(limit = 20) {
     take: limit,
   });
   if (!due.length) return 0;
+  console.log(`[NextBox] ${due.length} due (${due.filter((r) => r.status === "pending").length} pending, ${due.filter((r) => r.status === "created").length} created), recharge token: ${rechargeConfigured() ? "set" : "MISSING"}`);
   if (!rechargeConfigured()) {
     await prisma.nextBoxRequest.updateMany({
       where: { id: { in: due.map((r) => r.id) } },
