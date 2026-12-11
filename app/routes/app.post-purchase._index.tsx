@@ -98,7 +98,13 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   }
   if (intent === "retry_next_box") {
     // Failed "add to my next box" requests go back in the queue with their offer's current Recharge subscription variant.
-    const failed = await prisma.nextBoxRequest.findMany({ where: { shop: session.shop, status: "failed" } });
+    // Failed rows, plus pending rows stuck from a time the server had no Recharge token.
+    const failed = await prisma.nextBoxRequest.findMany({
+      where: {
+        shop: session.shop,
+        OR: [{ status: "failed" }, { status: "pending", detail: { startsWith: "Waiting for RECHARGE_API_TOKEN" } }],
+      },
+    });
     const offers = await prisma.postPurchaseOffer.findMany({
       where: { id: { in: [...new Set(failed.map((r) => r.offerId))] } },
       select: { id: true, subVariantId: true },
@@ -357,7 +363,7 @@ export default function PostPurchaseIndex() {
                   </Badge>
                 ))}
               </InlineStack>
-              {(nextBox.counts.failed || 0) > 0 && (
+              {(nextBox.counts.failed || 0) + (nextBox.stuck || 0) > 0 && (
                 <InlineStack>
                   <Button
                     onClick={() => {
@@ -366,7 +372,7 @@ export default function PostPurchaseIndex() {
                       submit(fd, { method: "post" });
                     }}
                   >
-                    {`Retry ${nextBox.counts.failed} failed (adds them to the customers' next box now)`}
+                    {`Retry ${(nextBox.counts.failed || 0) + (nextBox.stuck || 0)} (${nextBox.counts.failed || 0} failed, ${nextBox.stuck || 0} stuck): adds them to the customers' next box now`}
                   </Button>
                 </InlineStack>
               )}
