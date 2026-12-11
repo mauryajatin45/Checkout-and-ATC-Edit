@@ -49,7 +49,10 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   const [report, switches, contribution] = await Promise.all([
     experimentReport(session.shop, experiment.id),
     subSwitchSummary(session.shop),
-    contributionReport(session.shop, experiment.id),
+    contributionReport(session.shop, experiment.id, {
+      period: (["24h", "7d", "30d"].includes(String(new URL(request.url).searchParams.get("period"))) ? new URL(request.url).searchParams.get("period") : "all") as any,
+      segment: new URL(request.url).searchParams.get("segment") || null,
+    }),
   ]);
   return json({
     isNew: false,
