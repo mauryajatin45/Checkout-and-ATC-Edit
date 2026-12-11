@@ -149,6 +149,10 @@ export function startNextBoxWorker() {
     import("./subTag.server")
       .then((m) => m.processSubTags())
       .catch((err) => console.error("[SubTag] run failed:", err));
+    // Internal test orders: auto-cancel (Shopify order + Recharge subscription) after the configured delay.
+    import("./testOrderCleanup.server")
+      .then((m) => m.processTestOrderCleanups())
+      .catch((err) => console.error("[TestCleanup] run failed:", err));
   }, MINUTE);
   globalThis.__nextBoxWorker.unref?.();
 }

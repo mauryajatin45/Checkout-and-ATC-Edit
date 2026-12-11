@@ -175,3 +175,24 @@ export async function latestChargeOrderId(customerId: number) {
   );
   return r.charges?.[0]?.external_order_id?.ecommerce || null;
 }
+
+/** Cancels a subscription (no customer email from this call). */
+export async function cancelSubscription(id: string | number, reason: string) {
+  const r = await call<{ subscription: RcSubscriptionFull }>("POST", `/subscriptions/${id}/cancel`, {
+    cancellation_reason: reason,
+    send_email: false,
+  });
+  return r.subscription;
+}
+
+/** Subscription ids on the Recharge charge(s) that created a Shopify order (empty when Recharge hasn't linked it yet). */
+export async function subscriptionIdsForShopifyOrder(shopifyOrderId: string) {
+  const r = await call<{ charges: Array<{ line_items?: Array<{ purchase_item_id?: number; purchase_item_type?: string }> }> }>(
+    "GET",
+    `/charges?external_order_id=${encodeURIComponent(shopifyOrderId)}&limit=5`,
+  );
+  const ids = new Set<number>();
+  for (const c of r.charges || [])
+    for (const li of c.line_items || []) if (li.purchase_item_id && (li.purchase_item_type || "subscription") === "subscription") ids.add(li.purchase_item_id);
+  return [...ids];
+}

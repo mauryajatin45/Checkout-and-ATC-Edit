@@ -576,7 +576,33 @@ model ExperimentCosts {
   internalTags     String?  @db.Text
   // Shopify customer ids (comma separated) whose post-purchase upsells are free, for end-to-end test orders
   freeTestCustomerIds String? @db.Text
+  // Orders from these emails are cancelled automatically (Shopify order + the Recharge subscriptions it started)
+  autoCancelEmails String?  @db.Text
+  autoCancelDelayMin Int    @default(30)
   updatedAt        DateTime @updatedAt
+}
+
+// Internal test orders queued for automatic cancellation (see lib/testOrderCleanup.server.ts).
+model TestOrderCleanup {
+  id            String    @id @default(cuid())
+  shop          String
+  orderId       String
+  orderName     String?
+  email         String?
+  customerId    String?
+  orderCreatedAt DateTime @default(now())
+  cancelAfter   DateTime
+  // pending | done | skipped | failed
+  status        String    @default("pending")
+  orderCancelled Boolean  @default(false)
+  subsCancelled String?   @db.Text
+  attempts      Int       @default(0)
+  detail        String?   @db.Text
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([shop, orderId])
+  @@index([status, cancelAfter])
 }
 
 // Post-purchase "3-month box" acceptance: switch the buyer's new Recharge subscription (background job).
