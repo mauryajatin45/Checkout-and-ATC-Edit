@@ -593,6 +593,8 @@ model ExperimentCosts {
   // Orders from these emails are cancelled automatically (Shopify order + the Recharge subscriptions it started)
   autoCancelEmails String?  @db.Text
   autoCancelDelayMin Int    @default(30)
+  // Secret for GET /api/report/daily (the 7 PM IST Slack update reads it)
+  reportKey        String?
   updatedAt        DateTime @updatedAt
 }
 
