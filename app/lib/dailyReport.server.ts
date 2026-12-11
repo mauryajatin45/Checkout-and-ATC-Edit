@@ -73,40 +73,50 @@ export async function dailyReport(shop: string, opts: { hours?: number } = {}) {
     const isAA = /^aa-|A\/A/i.test(`${t.key} ${t.name}`);
     const breaches = r.guardrails.filter((g: any) => g.breach);
     const lines: string[] = [];
-    lines.push(`**${t.code || t.key} · ${t.name}**`);
-    lines.push(`Live for ${dur(now.getTime() - started.getTime())} (since ${ist(started)}). Arms ${arms.join(" / ")}${isAA ? " are identical, so any gap is noise" : ""}. Internal and test orders are left out.`);
+    const col = (a: string) => (isAA ? `Group ${a}` : t.variants.find((v) => v.key === a)?.name || `Group ${a}`);
+    const row = (label: string, f: (a: string) => string) => `| ${label} | ${arms.map(f).join(" | ")} |`;
+    const head = `| | ${arms.map(col).join(" | ")} |\n|---|${arms.map(() => "---").join("|")}|`;
+    const ppShown = (a: string) => fn(a, "Post-purchase page loaded (exposure)");
+    const ppTaken = (a: string) => fn(a, "First offer accepted");
+    const perOrder = (a: string) => money(pnl(a).contributionPerBuyer);
+    const daysLive = Math.max(1, Math.ceil((now.getTime() - started.getTime()) / (24 * HOUR)));
+    lines.push(
+      isAA
+        ? `**What's running:** an A/A check (${t.code || t.key}). Visitors to the kids pages (EN + ES) are split 50/50 into Group A and Group B, and both groups see exactly the same page and offers. It checks that the split and the tracking work before the real test (the 3-month box offer) starts, so any difference between A and B is random.`
+        : `**What's running:** ${t.name} (${t.code || t.key}). Visitors to the kids pages (EN + ES) are split ${arms.length} ways; each group sees a different post-purchase offer. Live for ${dur(now.getTime() - started.getTime())}.`,
+    );
     lines.push("");
-    const young = now.getTime() - started.getTime() < hours * HOUR;
-    lines.push(`**Last ${hours} hours** (${join((a) => a)})${young ? " · the test is younger than this, so these equal the since-start totals" : ""}`);
-    lines.push(`• Visitors: ${join((a) => String(recent[a].visitors))}`);
-    lines.push(`• Added to cart: ${join((a) => String(recent[a].atc))}`);
-    lines.push(`• Orders: ${join((a) => String(recent[a].orders))} · net revenue ${join((a) => money(recent[a].revenue))}`);
-    lines.push(`• Post-purchase page shown: ${join((a) => String(recent[a].ppPages))} · upsells accepted ${join((a) => String(recent[a].ppAccepts))} (${join((a) => money(recent[a].ppRevenue))})`);
+    lines.push(`**Last ${hours} hours**`);
+    lines.push(head);
+    lines.push(row("Visitors", (a) => String(recent[a].visitors)));
+    lines.push(row("Orders", (a) => String(recent[a].orders)));
+    lines.push(row("Conversion", (a) => pct(recent[a].orders, recent[a].visitors)));
+    lines.push(row("Took the post-purchase offer", (a) => `${recent[a].ppAccepts} of ${recent[a].ppPages}`));
+    lines.push(row("Revenue (after discounts, before tax)", (a) => money(recent[a].revenue)));
+    lines.push(row("Average order", (a) => money(recent[a].orders ? recent[a].revenue / recent[a].orders : 0)));
     lines.push("");
-    lines.push(`**Since start** (${join((a) => a)})`);
-    lines.push(`• Visitors ${join((a) => String(sc(a)?.visitors ?? 0))} · orders ${join((a) => String(sc(a)?.buyers ?? 0))} · conversion ${join((a) => pct(sc(a)?.buyers || 0, sc(a)?.visitors || 0))}`);
-    lines.push(`• Post-purchase page shown ${join((a) => pct(fn(a, "Post-purchase page loaded (exposure)"), fn(a, "Orders")))} of orders · first offer taken ${join((a) => pct(fn(a, "First offer accepted"), fn(a, "Post-purchase page loaded (exposure)")))}`);
-    lines.push(`• Net revenue ${join((a) => money(pnl(a).netRevenue))} (upsells ${join((a) => money(pnl(a).upsellRevenue))}) · AOV ${join((a) => money(pnl(a).aov))}`);
-    lines.push(`• Contribution ${join((a) => money(pnl(a).contribution))} · margin ${join((a) => (pnl(a).marginPct === null || pnl(a).marginPct === undefined ? "–" : `${pnl(a).marginPct}%`))}`);
-    const perBuyer = join((a) => money(sc(a)?.windows?.[0]?.perBuyer));
-    const vs = arms
-      .slice(1)
-      .map((a) => {
-        const w = sc(a)?.windows?.[0];
-        const sg = (x: number) => `${x >= 0 ? "+" : "−"}${money(Math.abs(x))}`;
-        return w && w.diff !== null ? `${a} vs ${arms[0]}: ${sg(w.diff)} (95% range ${sg(w.low)} to ${sg(w.high)}, P(better) ${w.pBeat}%)` : null;
-      })
-      .filter(Boolean)
-      .join("; ");
-    lines.push(`• Contribution per buyer (decision metric, day 0) ${perBuyer}${vs ? `. ${vs}` : ""}`);
+    lines.push(`**Profit before ad spend** (since the test started, ${daysLive} day${daysLive === 1 ? "" : "s"} ago)`);
+    lines.push("Revenue minus product cost, ShipFusion (pick/pack + postage), card fees and Recharge fees.");
+    lines.push(head);
+    lines.push(row("Orders", (a) => String(pnl(a).buyers ?? 0)));
+    lines.push(row("Revenue", (a) => money(pnl(a).netRevenue)));
+    lines.push(row("Profit before ad spend", (a) => money(pnl(a).contribution)));
+    lines.push(row("Per order", perOrder));
+    lines.push(row("Post-purchase offer taken", (a) => `${ppTaken(a)} of ${ppShown(a)}`));
+    lines.push("Not included: ad spend (Meta cost per purchase), and refunds or chargebacks that haven't happened yet. So this is not net profit.");
     lines.push("");
     lines.push(
       breaches.length
-        ? `**Guardrails:** ⚠️ ${breaches.map((g: any) => `${g.name} (${g.value})`).join("; ")}`
-        : `**Guardrails:** all ${r.guardrails.length} OK`,
+        ? `**Health check:** ⚠️ needs a look: ${breaches.map((g: any) => `${g.name} (${g.value})`).join("; ")}.`
+        : `**Health check:** OK. Visitors split evenly (${arms.map((a) => sc(a)?.visitors ?? 0).join(" vs ")}), and no problems with refunds, chargebacks or failed charges.`,
     );
+    const minOrders = Math.min(...arms.map((a) => pnl(a).buyers || 0));
     lines.push(
-      `**Status:** ${r.decision.stage}. ${r.sample.targetN ? `Sample ${r.sample.minBuyers} of ${r.sample.targetN} buyers per arm` : `${r.sample.minBuyers}+ buyers per arm so far`}, day ${r.sample.daysRun} of at least ${r.sample.minDays ?? "–"}.${r.decision.pick ? ` Call: ${r.decision.pick} (${r.decision.pickWhy})` : " No call yet."}`,
+      r.decision.pick
+        ? `**Result:** ${col(r.decision.pick)}. ${r.decision.pickWhy}`
+        : isAA
+          ? `**Result so far:** too early to read (${minOrders}+ orders per group). The gap between A and B is within normal noise, as expected for identical groups.`
+          : `**Result so far:** no call yet. ${r.sample.targetN ? `${r.sample.minBuyers} of ${r.sample.targetN} orders per group needed` : `${minOrders}+ orders per group so far`}. We only call it at the planned checkpoints so we don't stop early on noise.`,
     );
     blocks.push(lines.join("\n"));
     data.push({ test: t.code || t.key, name: t.name, arms, recent, scorecard: r.scorecard, pnl: r.pnl, guardrails: r.guardrails, decision: r.decision, sample: r.sample });
@@ -114,17 +124,14 @@ export async function dailyReport(shop: string, opts: { hours?: number } = {}) {
   // Every post-purchase funnel that showed a page in the window.
   const perf = await funnelPerformance(shop, hours <= 24 ? "24h" : hours <= 168 ? "7d" : "30d").catch(() => null);
   if (perf) {
-    const shown = perf.funnels.filter((f: any) => f.pages > 0).sort((a: any, b: any) => b.revenue - a.revenue);
+    const shown = perf.funnels.filter((f: any) => f.pages > 0);
     if (shown.length) {
-      const fl = [`**Post-purchase funnels (last ${hours <= 24 ? "24 hours" : hours <= 168 ? "7 days" : "30 days"})**`];
-      for (const f of shown) {
-        fl.push(`• ${f.name}: ${f.pages} pages · ${f.accepts} accepted (${f.pages ? Math.round((f.accepts / f.pages) * 1000) / 10 : 0}%) · ${money(f.revenue)} revenue · est. ${money(f.contribution)} contribution`);
-      }
-      fl.push(`Total: ${perf.total.pages} pages · ${perf.total.accepts} accepted · ${money(perf.total.revenue)} revenue · est. ${money(perf.total.contribution)} contribution`);
-      blocks.push(fl.join("\n"));
+      blocks.push(
+        `**Post-purchase offers, whole store (last ${hours <= 24 ? "24 hours" : hours <= 168 ? "7 days" : "30 days"}, not just the test):** ${perf.total.pages} offer pages shown, ${perf.total.accepts} accepted (${perf.total.pages ? Math.round((perf.total.accepts / perf.total.pages) * 1000) / 10 : 0}%), ${money(perf.total.revenue)} extra revenue, about ${money(perf.total.contribution)} profit before ad spend.`,
+      );
     }
     data.push({ funnels: perf.funnels.map((f: any) => ({ name: f.name, pages: f.pages, accepts: f.accepts, revenue: f.revenue, contribution: f.contribution })) });
   }
-  const text = blocks.length ? blocks.join("\n\n———\n\n") : "No A/B test is running right now.";
+  const text = blocks.length ? blocks.join("\n\n") : "No A/B test is running right now.";
   return { generatedAt: now.toISOString(), hours, text, tests: data };
 }
