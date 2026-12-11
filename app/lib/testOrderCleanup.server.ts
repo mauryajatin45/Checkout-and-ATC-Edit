@@ -81,7 +81,7 @@ export async function backfillTestOrderCleanup(shop: string, days = 7) {
         id: numId(o.id),
         name: o.name,
         email: o.email,
-        created_at: new Date().toISOString(),
+        created_at: o.createdAt, // already older than the delay: cancelled on the next tick
         customer: o.customer ? { id: numId(o.customer.id) } : null,
       });
       if (ok) n++;
