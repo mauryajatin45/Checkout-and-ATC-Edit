@@ -184,13 +184,9 @@ export async function processSubSwitchRequests(limit = 20) {
     take: limit,
   });
   if (!due.length) return 0;
-  if (!rechargeConfigured()) {
-    await prisma.subSwitchRequest.updateMany({
-      where: { id: { in: due.map((r) => r.id) } },
-      data: { nextAttemptAt: new Date(Date.now() + 15 * MINUTE), detail: "Waiting for RECHARGE_API_TOKEN to be set" },
-    });
-    return 0;
-  }
+  // Several app servers share this database (e.g. the Parrox copy of the app). One without a Recharge token must
+  // leave these rows alone, so the server that has the token picks them up.
+  if (!rechargeConfigured()) return 0;
   let done = 0;
   for (const row of due) {
     const claimed = await prisma.subSwitchRequest.updateMany({

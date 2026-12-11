@@ -123,13 +123,9 @@ export async function processNextBoxRequests(limit = 20) {
   });
   if (!due.length) return 0;
   console.log(`[NextBox] ${due.length} due (${due.filter((r) => r.status === "pending").length} pending, ${due.filter((r) => r.status === "created").length} created), recharge token: ${rechargeConfigured() ? "set" : "MISSING"}`);
-  if (!rechargeConfigured()) {
-    await prisma.nextBoxRequest.updateMany({
-      where: { id: { in: due.map((r) => r.id) } },
-      data: { nextAttemptAt: new Date(Date.now() + 15 * MINUTE), detail: "Waiting for RECHARGE_API_TOKEN to be set" },
-    });
-    return 0;
-  }
+  // Several app servers share this database (e.g. the Parrox copy of the app). One without a Recharge token must
+  // leave these rows alone, so the server that has the token picks them up.
+  if (!rechargeConfigured()) return 0;
   let done = 0;
   for (const row of due) {
     // Claim the row so a second server process can't work on it at the same time.

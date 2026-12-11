@@ -155,6 +155,9 @@ async function cancelRechargeSubs(row: Row): Promise<{ done: boolean; ids: strin
 
 /** Minute tick. */
 export async function processTestOrderCleanups(limit = 10) {
+  // Only the server with the Recharge token runs cleanups: another app copy sharing this database would
+  // cancel the Shopify order but skip the Recharge subscription.
+  if (!rechargeConfigured()) return;
   const rows = await prisma.testOrderCleanup.findMany({
     where: { status: "pending", cancelAfter: { lte: new Date() } },
     orderBy: { cancelAfter: "asc" },
