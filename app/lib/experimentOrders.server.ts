@@ -76,6 +76,17 @@ function snapshot(payload: any) {
     netRevenue: Math.round((num(payload?.total_price) - num(payload?.total_tax)) * 100) / 100,
     refunded: refundedAmount(payload),
     currency: payload?.currency || null,
+    grossSales: num(payload?.total_line_items_price),
+    discounts: num(payload?.total_discounts),
+    shippingCharged: Math.round(
+      ((payload?.shipping_lines || []) as any[]).reduce((x, l) => x + num(l?.discounted_price ?? l?.price), 0) * 100,
+    ) / 100,
+    tax: num(payload?.total_tax),
+    gateway: gateways || null,
+    discountCodes: ((payload?.discount_codes || []) as any[]).map((d) => d?.code).filter(Boolean).join(", ").slice(0, 500) || null,
+    country: payload?.shipping_address?.country_code || null,
+    region: payload?.shipping_address?.province_code || null,
+    snapVersion: 2,
     ...items,
   };
 }
@@ -284,4 +295,50 @@ export async function recordTestDispute(shop: string, payload: any) {
       },
     });
   }
+}
+
+/** Minute tick: fill the P&L detail on test orders recorded before it existed (snapVersion < 2), from Shopify. */
+export async function backfillOrderPnl(limit = 20) {
+  const rows = await prisma.experimentOrder.findMany({ where: { snapVersion: 0 }, take: limit, orderBy: { createdAt: "desc" } });
+  if (!rows.length) return 0;
+  const { unauthenticated } = await import("../shopify.server");
+  let n = 0;
+  for (const r of rows) {
+    try {
+      const { admin } = await unauthenticated.admin(r.shop);
+      const res = await admin.graphql(
+        `#graphql
+        query($id: ID!) { order(id: $id) {
+          totalDiscountsSet { shopMoney { amount } }
+          totalShippingPriceSet { shopMoney { amount } }
+          totalTaxSet { shopMoney { amount } }
+          paymentGatewayNames
+          discountCodes
+          shippingAddress { countryCodeV2 provinceCode }
+          lineItems(first: 50) { nodes { originalTotalSet { shopMoney { amount } } } }
+        } }`,
+        { variables: { id: `gid://shopify/Order/${r.orderId}` } },
+      );
+      const o = (await res.json())?.data?.order;
+      const data = o
+        ? {
+            grossSales: Math.round((o.lineItems?.nodes || []).reduce((x: number, l: any) => x + num(l.originalTotalSet?.shopMoney?.amount), 0) * 100) / 100,
+            discounts: num(o.totalDiscountsSet?.shopMoney?.amount),
+            shippingCharged: num(o.totalShippingPriceSet?.shopMoney?.amount),
+            tax: num(o.totalTaxSet?.shopMoney?.amount),
+            gateway: (o.paymentGatewayNames || []).join(" ") || null,
+            discountCodes: (o.discountCodes || []).join(", ").slice(0, 500) || null,
+            country: o.shippingAddress?.countryCodeV2 || null,
+            region: o.shippingAddress?.provinceCode || null,
+            snapVersion: 2,
+          }
+        : { snapVersion: 2 };
+      await prisma.experimentOrder.update({ where: { id: r.id }, data });
+      n++;
+    } catch (err) {
+      console.error("[AB] P&L backfill", r.orderId, err);
+      await prisma.experimentOrder.update({ where: { id: r.id }, data: { snapVersion: 1 } }).catch(() => null);
+    }
+  }
+  return n;
 }

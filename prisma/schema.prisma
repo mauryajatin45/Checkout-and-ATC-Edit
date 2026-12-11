@@ -522,6 +522,17 @@ model ExperimentOrder {
   installments Boolean  @default(false)
   // Internal / test orders are kept but left out of every number
   excluded     Boolean  @default(false)
+  // P&L detail (finance): line items before discounts, discounts, shipping charged to the buyer, tax
+  grossSales      Float   @default(0)
+  discounts       Float   @default(0)
+  shippingCharged Float   @default(0)
+  tax             Float   @default(0)
+  gateway         String?
+  discountCodes   String? @db.Text
+  country         String?
+  region          String?
+  // 2 = has the P&L detail above (older rows are backfilled from Shopify by the minute worker)
+  snapVersion     Int     @default(0)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @default(now()) @updatedAt
 

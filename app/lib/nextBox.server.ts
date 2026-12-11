@@ -165,6 +165,10 @@ export function startNextBoxWorker() {
     import("./subTag.server")
       .then((m) => m.processSubTags())
       .catch((err) => console.error("[SubTag] run failed:", err));
+    // A/B test orders: P&L detail for orders recorded before it was tracked.
+    import("./experimentOrders.server")
+      .then((m) => m.backfillOrderPnl())
+      .catch((err) => console.error("[AB] P&L backfill failed:", err));
     // Internal test orders: auto-cancel (Shopify order + Recharge subscription) after the configured delay.
     import("./testOrderCleanup.server")
       .then((m) => m.processTestOrderCleanups())

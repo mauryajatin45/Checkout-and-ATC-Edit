@@ -93,6 +93,8 @@ export function orderContribution(o: OrderRow, c: Costs) {
     cogs,
     ship,
     fees,
+    processor,
+    subApp,
     contribution: o.netRevenue - refunds - cb - cogs - ship - fees,
   };
 }
@@ -390,10 +392,55 @@ export async function contributionReport(shop: string, experimentId: string) {
   }
   const decision = { stage, shipBar, window: 30, arms: decisionArms, pick, pickWhy };
 
+  // P&L by arm, to date: every non-excluded order (first orders + renewals), money in the shop currency.
+  const acceptRevenue = new Map<string, number>(); // referenceId (checkout token) -> accepted upsell revenue
+  if (funnelIds.length) {
+    const acc = await prisma.postPurchaseEvent.findMany({
+      where: { funnelId: { in: funnelIds }, type: "accept", createdAt: { gte: exp.startedAt || exp.createdAt } },
+      select: { referenceId: true, revenue: true },
+    });
+    for (const e of acc) if (e.referenceId) acceptRevenue.set(e.referenceId, (acceptRevenue.get(e.referenceId) || 0) + (e.revenue || 0));
+  }
+  const pnl = arms.map((a) => {
+    const os = orders.filter((o) => o.variant === a && !o.excluded);
+    const fs = os.filter((o) => o.kind === "first");
+    const rs = os.filter((o) => o.kind === "renewal");
+    const sum = (f: (o: OrderRow) => number, list = os) => r2(list.reduce((x, o) => x + f(o), 0));
+    const parts = os.map((o) => orderContribution(o, costs));
+    const tot = (k: keyof ReturnType<typeof orderContribution>) => r2(parts.reduce((x, p) => x + (p[k] as number), 0));
+    const contribution = tot("contribution");
+    const upsell = r2(fs.reduce((x, o) => x + (o.checkoutToken ? acceptRevenue.get(o.checkoutToken) || 0 : 0), 0));
+    return {
+      arm: a,
+      buyers: fs.length,
+      renewals: rs.length,
+      grossSales: sum((o) => (o as any).grossSales || 0),
+      discounts: sum((o) => (o as any).discounts || 0),
+      shippingCharged: sum((o) => (o as any).shippingCharged || 0),
+      tax: sum((o) => (o as any).tax || 0),
+      totalCharged: sum((o) => o.total),
+      netRevenue: tot("revenue"),
+      upsellRevenue: upsell,
+      renewalRevenue: sum((o) => o.netRevenue, rs),
+      refunds: tot("refunds"),
+      chargebacks: tot("chargebacks"),
+      cogs: tot("cogs"),
+      fulfilment: tot("ship"),
+      paymentFees: tot("processor"),
+      subscriptionAppFees: tot("subApp"),
+      contribution,
+      contributionPerBuyer: fs.length ? r2(contribution / fs.length) : 0,
+      aov: fs.length ? r2(fs.reduce((x, o) => x + o.netRevenue, 0) / fs.length) : 0,
+      marginPct: tot("revenue") ? Math.round((contribution / tot("revenue")) * 1000) / 10 : null,
+      cancelled: fs.filter((o) => o.cancelled).length,
+    };
+  });
+
   return {
     arms,
     control,
     decision,
+    pnl,
     exposures: Object.fromEntries(arms.map((a, i) => [a, exposures[i]])),
     costsReady: costsConfigured(costsRow),
     scorecard,
@@ -417,10 +464,23 @@ export async function contributionCsv(shop: string, experimentId: string) {
     prisma.experimentVisitor.findMany({ where: { experimentId: exp.id } }),
   ]);
   const vmap = new Map(visitors.map((v) => [v.visitorId, v]));
+  const funnelIdsCsv = (await prisma.experimentVariant.findMany({ where: { experimentId: exp.id }, select: { funnelIds: true } })).flatMap((v) =>
+    parseJsonArray<string>(v.funnelIds),
+  );
+  const upsellByToken = new Map<string, number>();
+  if (funnelIdsCsv.length) {
+    const acc = await prisma.postPurchaseEvent.findMany({
+      where: { funnelId: { in: funnelIdsCsv }, type: "accept" },
+      select: { referenceId: true, revenue: true },
+    });
+    for (const e of acc) if (e.referenceId) upsellByToken.set(e.referenceId, (upsellByToken.get(e.referenceId) || 0) + (e.revenue || 0));
+  }
   const head = [
     "test", "arm", "kind", "order", "order_id", "parent_order_id", "created_at", "visitor_id", "device", "returning", "campaign",
     "lang", "kids", "adults_in_order", "kids_bags", "adult_bags", "total_charged", "net_revenue", "refunds", "chargebacks", "cogs",
     "ship_3pl", "payment_fees", "charges", "upsell_declines", "cancelled", "excluded", "contribution",
+    "gross_sales", "discounts", "discount_codes", "shipping_charged", "tax", "upsell_revenue", "processor_fees", "subscription_app_fees",
+    "subscription", "installments", "gateway", "country", "region", "chargeback_count",
   ];
   const esc = (v: any) => {
     const s = v === null || v === undefined ? "" : String(v);
@@ -435,6 +495,9 @@ export async function contributionCsv(shop: string, experimentId: string) {
         exp.code || exp.key, o.variant, o.kind, o.orderName, o.orderId, o.parentOrderId, o.createdAt.toISOString(), o.visitorId, v?.device, v?.returning,
         v?.campaign, o.lang, o.kids, o.hasAdults, o.kidsBags, o.adultBags, o.total, o.netRevenue, r2(c.refunds), r2(c.chargebacks), r2(c.cogs),
         r2(c.ship), r2(c.fees), o.charges, o.upsellDeclines, o.cancelled, o.excluded, r2(c.contribution),
+        (o as any).grossSales, (o as any).discounts, (o as any).discountCodes, (o as any).shippingCharged, (o as any).tax,
+        o.checkoutToken ? r2(upsellByToken.get(o.checkoutToken) || 0) : 0, r2(c.processor), r2(c.subApp),
+        (o as any).subscription, (o as any).installments, (o as any).gateway, (o as any).country, (o as any).region, (o as any).chargebackCount,
       ]
         .map(esc)
         .join(","),
