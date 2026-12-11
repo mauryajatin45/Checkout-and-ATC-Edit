@@ -533,6 +533,10 @@ export async function nextBoxSummary(shopDomain: string) {
       customerId: r.customerId,
       firstChargeDate: r.firstChargeDate,
       detail: r.detail,
+      updatedAt: r.updatedAt.toISOString(),
+      nextAttemptAt: r.nextAttemptAt.toISOString(),
+      firstPrice: r.firstPrice,
+      recurringPrice: r.recurringPrice,
     })),
   };
 }

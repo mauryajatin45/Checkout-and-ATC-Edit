@@ -372,7 +372,7 @@ export default function PostPurchaseIndex() {
               )}
               {nextBox.recent.map((r) => (
                 <Text as="p" variant="bodySm" key={r.id}>
-                  {`${new Date(r.createdAt).toLocaleString()} · ${r.status}${r.customerId ? ` · customer ${r.customerId}` : ""}${r.detail ? ` · ${r.detail}` : ""}`}
+                  {`${new Date(r.createdAt).toLocaleString()} · ${r.status}${r.customerId ? ` · customer ${r.customerId}` : ""} · ${r.firstPrice} first, then ${r.recurringPrice}${r.detail ? ` · ${r.detail}` : ""} · last checked ${new Date(r.updatedAt).toLocaleString()}`}
                 </Text>
               ))}
             </BlockStack>

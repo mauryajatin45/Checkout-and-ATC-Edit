@@ -217,12 +217,27 @@ export async function processSubSwitchRequests(limit = 20) {
 
 export async function subSwitchSummary(shop: string) {
   const since = new Date(Date.now() - 30 * 86400000);
-  const [groups, recent] = await Promise.all([
+  const [groups, byGroup, recent] = await Promise.all([
     prisma.subSwitchRequest.groupBy({ by: ["status"], where: { shop, createdAt: { gte: since } }, _count: { _all: true } }),
-    prisma.subSwitchRequest.findMany({ where: { shop, status: { not: "signed" } }, orderBy: { createdAt: "desc" }, take: 10 }),
+    prisma.subSwitchRequest.groupBy({
+      by: ["experimentKey", "variant", "status"],
+      where: { shop, createdAt: { gte: since }, status: { not: "signed" } },
+      _count: { _all: true },
+    }),
+    prisma.subSwitchRequest.findMany({ where: { shop, status: { not: "signed" } }, orderBy: { createdAt: "desc" }, take: 25 }),
   ]);
+  // Accepted "3-month box" offers per test group: accepted = every buyer who clicked yes.
+  const perGroup = new Map<string, Record<string, number>>();
+  for (const g of byGroup) {
+    const key = g.experimentKey ? `${g.experimentKey}:${g.variant}` : "no test";
+    const c = perGroup.get(key) || { accepted: 0 };
+    c.accepted += g._count._all;
+    c[g.status] = (c[g.status] || 0) + g._count._all;
+    perGroup.set(key, c);
+  }
   return {
     counts: Object.fromEntries(groups.map((g) => [g.status, g._count._all])) as Record<string, number>,
+    byGroup: [...perGroup.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([group, c]) => ({ group, ...c })),
     recent: recent.map((r) => ({
       id: r.id,
       status: r.status,
@@ -233,6 +248,8 @@ export async function subSwitchSummary(shop: string) {
       kids: r.kids,
       detail: r.detail,
       revertReason: r.revertReason,
+      rechargeSubscriptionId: r.rechargeSubscriptionId,
+      updatedAt: r.updatedAt.toISOString(),
     })),
   };
 }

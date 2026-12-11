@@ -7,6 +7,7 @@ import {
   Banner,
   BlockStack,
   Box,
+  Link,
   Button,
   Card,
   ChoiceList,
@@ -371,11 +372,40 @@ export default function ExperimentPage() {
                       <Badge key={k} tone={k === "done" ? "success" : k === "failed" ? "critical" : undefined}>{`${k}: ${n}`}</Badge>
                     ))}
                   </InlineStack>
-                  {data.switches.recent.slice(0, 6).map((r: any) => (
+                  {(data.switches.byGroup || []).length > 0 && (
+                    <Box overflowX="scroll">
+                      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+                        <thead>
+                          <tr>
+                            {["Group", "Accepted", "Switched", "Waiting", "Failed", "Undone"].map((h) => (
+                              <th key={h} style={{ textAlign: h === "Group" ? "left" : "right", padding: "4px 6px", borderBottom: "1px solid #e3e3e3" }}>{h}</th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {data.switches.byGroup.map((g: any) => (
+                            <tr key={g.group}>
+                              <td style={{ padding: "4px 6px" }}>{g.group}</td>
+                              {[g.accepted, g.done || 0, g.pending || 0, g.failed || 0, (g.reverted || 0) + (g.reverting || 0)].map((n: number, i: number) => (
+                                <td key={i} style={{ padding: "4px 6px", textAlign: "right" }}>{n}</td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </Box>
+                  )}
+                  {data.switches.recent.slice(0, 10).map((r: any) => (
                     <Box key={r.id} padding="200" background="bg-surface-secondary" borderRadius="200">
                       <Text as="p" variant="bodySm" fontWeight="semibold">
                         {r.status} · {r.group || "no test"} · {r.kids || "?"} kid(s) · {new Date(r.createdAt).toLocaleString()}
                       </Text>
+                      {r.orderId && (
+                        <Text as="p" variant="bodySm">
+                          <Link url={`shopify://admin/orders/${String(r.orderId).split("/").pop()}`} target="_top">Open order</Link>
+                          {r.rechargeSubscriptionId ? ` · Recharge subscription ${r.rechargeSubscriptionId}` : ""}
+                        </Text>
+                      )}
                       {r.detail && <Text as="p" variant="bodySm" tone="subdued">{r.detail}</Text>}
                       {r.revertReason && <Text as="p" variant="bodySm" tone="caution">Undone: {r.revertReason}</Text>}
                     </Box>
