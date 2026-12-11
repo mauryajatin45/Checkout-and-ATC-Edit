@@ -3,6 +3,7 @@ import { unauthenticated } from "../shopify.server";
 import {
   allCustomerSubscriptions,
   cancelSubscription,
+  findCustomerByEmail,
   findCustomerByShopifyId,
   rechargeConfigured,
   subscriptionIdsForShopifyOrder,
@@ -131,9 +132,9 @@ async function cancelShopifyOrder(row: Row): Promise<{ done: boolean; skipped?: 
 async function cancelRechargeSubs(row: Row): Promise<{ done: boolean; ids: string[]; detail?: string }> {
   if (!rechargeConfigured()) return { done: true, ids: [], detail: "Recharge not configured" };
   let ids = (await subscriptionIdsForShopifyOrder(row.orderId)).map(String);
-  if (!ids.length && row.customerId) {
+  if (!ids.length && (row.customerId || row.email)) {
     // Fallback: subscriptions this customer started within 30 minutes of the order.
-    const customer = await findCustomerByShopifyId(row.customerId);
+    const customer = row.customerId ? await findCustomerByShopifyId(row.customerId) : await findCustomerByEmail(row.email!);
     if (customer) {
       const t0 = row.orderCreatedAt.getTime();
       ids = (await allCustomerSubscriptions(customer.id))

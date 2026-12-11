@@ -196,3 +196,8 @@ export async function subscriptionIdsForShopifyOrder(shopifyOrderId: string) {
     for (const li of c.line_items || []) if (li.purchase_item_id && (li.purchase_item_type || "subscription") === "subscription") ids.add(li.purchase_item_id);
   return [...ids];
 }
+
+export async function findCustomerByEmail(email: string) {
+  const r = await call<{ customers: Array<{ id: number; email: string }> }>("GET", `/customers?email=${encodeURIComponent(email)}`);
+  return r.customers?.[0] || null;
+}
