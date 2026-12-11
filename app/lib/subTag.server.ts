@@ -56,6 +56,7 @@ async function tagPending(row: { id: string; orderId: string; customerId: string
       status: s.status,
       cancelledAt: s.cancelled_at ? new Date(s.cancelled_at) : null,
       checkedAt: new Date(),
+      ...snapshotOf(s),
     };
     if (first) {
       await prisma.experimentSub.update({ where: { id: row.id }, data });
@@ -75,6 +76,18 @@ async function tagPending(row: { id: string; orderId: string; customerId: string
         .catch(() => null);
     }
   }
+}
+
+function snapshotOf(s: any) {
+  const unit = String(s?.order_interval_unit || "day");
+  const freq = Number(s?.order_interval_frequency) || null;
+  return {
+    nextChargeAt: s?.next_charge_scheduled_at ? String(s.next_charge_scheduled_at).slice(0, 10) : null,
+    price: Number.isFinite(Number(s?.price)) ? Number(s.price) : null,
+    quantity: Number(s?.quantity) || null,
+    variantTitle: s?.variant_title ? String(s.variant_title).slice(0, 190) : null,
+    intervalDays: freq ? (unit.startsWith("week") ? freq * 7 : unit.startsWith("month") ? freq * 30 : freq) : null,
+  };
 }
 
 /** Minute tick: tag new subscriptions, then refresh a few statuses (each tagged sub about once a day). */
@@ -103,7 +116,7 @@ export async function processSubTags(limit = 10) {
       tagStatus: "tagged",
       subscriptionId: { not: null },
       status: { not: "cancelled" },
-      OR: [{ checkedAt: null }, { checkedAt: { lt: new Date(Date.now() - 86400000) } }],
+      OR: [{ checkedAt: null }, { nextChargeAt: null }, { checkedAt: { lt: new Date(Date.now() - 6 * 3600000) } }],
     },
     orderBy: { checkedAt: "asc" },
     take: limit,
@@ -113,7 +126,7 @@ export async function processSubTags(limit = 10) {
       const s = await getSubscriptionFull(row.subscriptionId!);
       await prisma.experimentSub.update({
         where: { id: row.id },
-        data: { status: s?.status || row.status, cancelledAt: s?.cancelled_at ? new Date(s.cancelled_at) : null, checkedAt: new Date() },
+        data: { status: s?.status || row.status, cancelledAt: s?.cancelled_at ? new Date(s.cancelled_at) : null, checkedAt: new Date(), ...(s ? snapshotOf(s) : {}) },
       });
     } catch (err) {
       await prisma.experimentSub.update({ where: { id: row.id }, data: { checkedAt: new Date() } });
