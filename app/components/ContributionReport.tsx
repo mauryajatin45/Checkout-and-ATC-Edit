@@ -8,6 +8,30 @@ const signed = (v: number | null | undefined) => (v === null || v === undefined 
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? "–" : `${v}%`);
 const WINDOWS = ["0", "30", "90", "180"];
 
+const PNL_ROWS: Array<[string, string, "money" | "num" | "pct"]> = [
+  ["Buyers (first orders)", "buyers", "num"],
+  ["Renewal orders", "renewals", "num"],
+  ["Gross sales (before discounts)", "grossSales", "money"],
+  ["Discounts", "discounts", "money"],
+  ["Shipping charged", "shippingCharged", "money"],
+  ["Tax collected", "tax", "money"],
+  ["Total charged", "totalCharged", "money"],
+  ["Net revenue", "netRevenue", "money"],
+  ["  of which post-purchase upsells", "upsellRevenue", "money"],
+  ["  of which renewals", "renewalRevenue", "money"],
+  ["Refunds", "refunds", "money"],
+  ["Chargebacks (incl. fees)", "chargebacks", "money"],
+  ["COGS", "cogs", "money"],
+  ["Pick/pack, insert, postage", "fulfilment", "money"],
+  ["Payment processor fees", "paymentFees", "money"],
+  ["Subscription app fees", "subscriptionAppFees", "money"],
+  ["Contribution", "contribution", "money"],
+  ["Contribution margin", "marginPct", "pct"],
+  ["Contribution per buyer", "contributionPerBuyer", "money"],
+  ["AOV (first order, net)", "aov", "money"],
+  ["Cancelled first orders", "cancelled", "num"],
+];
+
 export function ContributionReport({ report, experimentId, isPostPurchase }: { report: any; experimentId: string; isPostPurchase: boolean }) {
   const [win, setWin] = useState("0");
   const [cut, setCut] = useState(0);
@@ -153,6 +177,28 @@ export function ContributionReport({ report, experimentId, isPostPurchase }: { r
             />
           </BlockStack>
         </Box>
+
+        {Array.isArray(report.pnl) && report.pnl.length > 0 && (
+          <Box>
+            <BlockStack gap="200">
+              <Text as="h3" variant="headingSm">P&L by arm (to date, first orders + renewals)</Text>
+              <DataTable
+                columnContentTypes={["text", ...arms.map(() => "numeric" as const)]}
+                headings={["", ...arms]}
+                rows={PNL_ROWS.map(([label, key, kind]) => [
+                  label,
+                  ...arms.map((a: string) => {
+                    const v = report.pnl.find((p: any) => p.arm === a)?.[key];
+                    return kind === "money" ? money(v) : kind === "pct" ? (v === null || v === undefined ? "–" : `${v}%`) : String(v ?? "–");
+                  }),
+                ])}
+              />
+              <Text as="p" variant="bodySm" tone="subdued">
+                Net revenue = charged − tax (after discounts, incl. shipping charged and upsells). Contribution = net revenue − refunds − chargebacks (+ fee) − COGS − pick/pack, insert, postage − payment and subscription app fees. Per-order detail: Export orders (CSV).
+              </Text>
+            </BlockStack>
+          </Box>
+        )}
 
         <Box>
           <BlockStack gap="200">
