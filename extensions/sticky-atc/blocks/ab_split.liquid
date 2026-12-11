@@ -32,7 +32,7 @@
         var C = {{ zv_ab_cfg | json }};
         var HANDLE = {{ zv_handle | json }};
         var ATTR = "_zv_ab";
-        var BEACON = "/apps/checkout-atc/api/ab/visit";
+        var BEACON = String({{ block.settings.proxy_path | default: "/apps/checkout-atc" | strip | json }}).replace(/\/+$/, "") + "/api/ab/visit";
         var DAYS400 = 400 * 86400;
         // Captured before theme scripts wrap fetch, so our cart attribute update doesn't trigger their cart hooks.
         var nativeFetch = window.fetch ? window.fetch.bind(window) : null;
@@ -238,6 +238,14 @@
 {
   "name": "A/B split tests",
   "target": "head",
-  "settings": []
+  "settings": [
+    {
+      "type": "text",
+      "id": "proxy_path",
+      "label": "App proxy path",
+      "default": "/apps/checkout-atc",
+      "info": "Must match the app's proxy URL in Settings → Apps → Checkout and ATC (for example /apps/checkout-atc-1). Visits aren't counted if this is wrong."
+    }
+  ]
 }
 {% endschema %}
