@@ -75,7 +75,8 @@ export async function dailyReport(shop: string, opts: { hours?: number } = {}) {
     lines.push(`*${t.code || t.key} · ${t.name}*`);
     lines.push(`Live for ${dur(now.getTime() - started.getTime())} (since ${ist(started)}). Arms ${arms.join(" / ")}${isAA ? " are identical, so any gap is noise" : ""}. Internal and test orders are left out.`);
     lines.push("");
-    lines.push(`*Last ${hours} hours* (${join((a) => a)})`);
+    const young = now.getTime() - started.getTime() < hours * HOUR;
+    lines.push(`*Last ${hours} hours* (${join((a) => a)})${young ? " · the test is younger than this, so these equal the since-start totals" : ""}`);
     lines.push(`• Visitors: ${join((a) => String(recent[a].visitors))}`);
     lines.push(`• Added to cart: ${join((a) => String(recent[a].atc))}`);
     lines.push(`• Orders: ${join((a) => String(recent[a].orders))} · net revenue ${join((a) => money(recent[a].revenue))}`);
@@ -91,7 +92,8 @@ export async function dailyReport(shop: string, opts: { hours?: number } = {}) {
       .slice(1)
       .map((a) => {
         const w = sc(a)?.windows?.[0];
-        return w && w.diff !== null ? `${a} vs ${arms[0]}: ${w.diff >= 0 ? "+" : "−"}${money(Math.abs(w.diff))} (95% range ${money(w.low)} to ${money(w.high)}, P(better) ${w.pBeat}%)` : null;
+        const sg = (x: number) => `${x >= 0 ? "+" : "−"}${money(Math.abs(x))}`;
+        return w && w.diff !== null ? `${a} vs ${arms[0]}: ${sg(w.diff)} (95% range ${sg(w.low)} to ${sg(w.high)}, P(better) ${w.pBeat}%)` : null;
       })
       .filter(Boolean)
       .join("; ");
@@ -103,7 +105,7 @@ export async function dailyReport(shop: string, opts: { hours?: number } = {}) {
         : `*Guardrails:* all ${r.guardrails.length} OK`,
     );
     lines.push(
-      `*Status:* ${r.decision.stage}. Sample ${r.sample.minBuyers} of ${r.sample.targetN ?? "–"} buyers per arm, day ${r.sample.daysRun} of at least ${r.sample.minDays ?? "–"}.${r.decision.pick ? ` Call: ${r.decision.pick} (${r.decision.pickWhy})` : " No call yet."}`,
+      `*Status:* ${r.decision.stage}. ${r.sample.targetN ? `Sample ${r.sample.minBuyers} of ${r.sample.targetN} buyers per arm` : `${r.sample.minBuyers}+ buyers per arm so far`}, day ${r.sample.daysRun} of at least ${r.sample.minDays ?? "–"}.${r.decision.pick ? ` Call: ${r.decision.pick} (${r.decision.pickWhy})` : " No call yet."}`,
     );
     blocks.push(lines.join("\n"));
     data.push({ test: t.code || t.key, name: t.name, arms, recent, scorecard: r.scorecard, pnl: r.pnl, guardrails: r.guardrails, decision: r.decision, sample: r.sample });
