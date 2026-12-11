@@ -1,0 +1,2 @@
+ALTER TABLE `PostPurchaseOffer` ADD COLUMN `subVariantId` VARCHAR(191) NULL;
+ALTER TABLE `NextBoxRequest` ADD COLUMN `subVariantId` VARCHAR(191) NULL;
