@@ -71,7 +71,7 @@ export async function backfillTestOrderCleanup(shop: string, days = 7) {
   for (const email of emails) {
     const res = await admin.graphql(
       `#graphql
-      query($q: String!) { orders(first: 50, query: $q) { nodes { id name email createdAt customer { id } } } }`,
+      query($q: String!) { orders(first: 50, query: $q) { nodes { id name email createdAt } } }`,
       { variables: { q: `email:${email} AND created_at:>=${since} AND -status:cancelled` } },
     );
     const json: any = await res.json();
@@ -82,7 +82,7 @@ export async function backfillTestOrderCleanup(shop: string, days = 7) {
         name: o.name,
         email: o.email,
         created_at: o.createdAt, // already older than the delay: cancelled on the next tick
-        customer: o.customer ? { id: numId(o.customer.id) } : null,
+        customer: null, // Order.customer needs read_customers; subscriptions are found by the order id
       });
       if (ok) n++;
     }

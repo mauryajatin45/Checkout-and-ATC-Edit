@@ -46,7 +46,12 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   data.autoCancelDelayMin = Number.isFinite(delay) && delay >= 0 ? Math.min(delay, 1440) : 30;
   await prisma.experimentCosts.upsert({ where: { shop: session.shop }, create: { shop: session.shop, ...data }, update: data });
   // Open orders from the auto-cancel emails in the last 7 days get queued too.
-  const queued = data.autoCancelEmails ? await backfillTestOrderCleanup(session.shop).catch(() => 0) : 0;
+  const queued = data.autoCancelEmails
+    ? await backfillTestOrderCleanup(session.shop).catch((err) => {
+        console.error("[TestCleanup] backfill failed:", err);
+        return 0;
+      })
+    : 0;
   return json({ ok: true, queued });
 };
 
