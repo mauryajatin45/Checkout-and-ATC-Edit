@@ -5,6 +5,7 @@ import { useActionData, useLoaderData, useNavigation, useSubmit } from "@remix-r
 import { BlockStack, Card, InlineGrid, Layout, Page, Text, TextField } from "@shopify/polaris";
 import { TitleBar } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
+import { randomBytes } from "node:crypto";
 import prisma from "../db.server";
 import { backfillTestOrderCleanup, recentTestOrderCleanups } from "../lib/testOrderCleanup.server";
 
@@ -24,7 +25,11 @@ const FIELDS = [
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
-  const c = await prisma.experimentCosts.findUnique({ where: { shop: session.shop } });
+  let c = await prisma.experimentCosts.findUnique({ where: { shop: session.shop } });
+  if (!c?.reportKey) {
+    const reportKey = randomBytes(24).toString("hex");
+    c = await prisma.experimentCosts.upsert({ where: { shop: session.shop }, create: { shop: session.shop, reportKey }, update: { reportKey } });
+  }
   const cleanups = await recentTestOrderCleanups(session.shop);
   return json({ costs: c, cleanups });
 };
@@ -133,6 +138,19 @@ export default function Costs() {
                 helpText="Shopify customer ids (numbers, comma separated). Their upsells are charged $0, for test orders. Their orders should also be in the emails above so they stay out of the report."
                 autoComplete="off"
               />
+            </BlockStack>
+          </Card>
+        </Layout.Section>
+        <Layout.Section>
+          <Card>
+            <BlockStack gap="200">
+              <Text as="h2" variant="headingMd">
+                Daily report
+              </Text>
+              <Text as="p" tone="subdued">
+                The 7 PM IST Slack update reads GET /api/report/daily?shop={"{shop}"}&key={"{key}"} (add &format=text for the message only). Keep the key private.
+              </Text>
+              <TextField label="Daily report key" value={(costs as any)?.reportKey || ""} readOnly autoComplete="off" />
             </BlockStack>
           </Card>
         </Layout.Section>
