@@ -103,6 +103,7 @@ export async function dailyReport(shop: string, opts: { hours?: number } = {}) {
     lines.push(row("Profit before ad spend", (a) => money(pnl(a).contribution)));
     lines.push(row("Per order", perOrder));
     lines.push(row("Post-purchase offer taken", (a) => `${ppTaken(a)} of ${ppShown(a)}`));
+    lines.push("");
     lines.push("Not included: ad spend (Meta cost per purchase), and refunds or chargebacks that haven't happened yet. So this is not net profit.");
     lines.push("");
     lines.push(
