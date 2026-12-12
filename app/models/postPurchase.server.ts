@@ -349,6 +349,17 @@ export async function matchFunnel(shopDomain: string, lines: OrderLine[], ctx: P
   return null;
 }
 
+/**
+ * The % off sent to Shopify. For the 3-month box it's worked out from the per-bag prices with 4 decimals, so
+ * 2 x $39.99 at "$29.99 a bag" is exactly $59.98 (a 2-decimal % rounds the line to $59.99).
+ */
+export function offerPercent(s: { discountPercent: number; renewalSwitch?: boolean | null; renewalUnitPrice?: string | null; variantPrice?: string | null }) {
+  const unit = Number(s.renewalUnitPrice);
+  const base = Number(s.variantPrice);
+  if (s.renewalSwitch && unit > 0 && base > unit) return Math.round((1 - unit / base) * 1000000) / 10000;
+  return s.discountPercent;
+}
+
 /** What the extension needs to draw the page. Numeric ids, because the post-purchase API uses numbers. */
 export function publicFunnel(f: NonNullable<Awaited<ReturnType<typeof matchFunnel>>>) {
   return {
@@ -372,7 +383,7 @@ export function publicFunnel(f: NonNullable<Awaited<ReturnType<typeof matchFunne
       variantTitle: s.variantTitle,
       imageUrl: s.imageUrl,
       compareAtPrice: s.compareAtPrice,
-      discountPercent: s.discountPercent,
+      discountPercent: offerPercent(s),
       discountTitle: s.discountTitle,
       maxQuantity: s.maxQuantity,
       fixedQuantity: s.fixedQuantity,
@@ -495,8 +506,9 @@ export async function offerChanges(
     variantId: Number(numericId(offer.variantId)),
     quantity: qty,
   };
-  if (offer.discountPercent > 0) {
-    change.discount = { value: offer.discountPercent, valueType: "percentage", title: offer.discountTitle };
+  const percent = offerPercent(offer);
+  if (percent > 0) {
+    change.discount = { value: percent, valueType: "percentage", title: offer.discountTitle };
   }
   // Test customers (A/B Tests → Costs): upsells are free, so test orders run end to end without a real charge.
   if (ctx.customerId && (await isFreeTestCustomer(shopDomain, numericId(ctx.customerId)))) {

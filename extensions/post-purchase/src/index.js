@@ -13,6 +13,7 @@ import {
   extend,
   Banner,
   BlockStack,
+  Bookend,
   Button,
   CalloutBanner,
   Heading,
@@ -64,9 +65,9 @@ function lang(inputData) {
 const STRINGS = {
   en: {
     confirmed: "Your order is confirmed. One last exclusive offer before your receipt",
-    addedOneMore: "Added to your order. One more exclusive offer: ",
+    addedOneMore: "Added to your order. One more offer, only on this page:",
     waitTitle: "Wait! Your order isn't complete",
-    greatChoice: "Great choice!",
+    greatChoice: "✓ Great choice!",
     priceExpires: "This price expires in ",
     offerExpires: "This offer expires in ",
     quantity: "Quantity",
@@ -86,13 +87,24 @@ const STRINGS = {
     tooMany: "That many aren't available. You can still add one.",
     off: "{pct}% OFF",
     renewalTitle: "Your subscription after this",
+    confirmedTitle: "✓ Payment received, your order is confirmed",
+    onlyHere: "Before you go: one offer for this order only. It won't be shown again.",
+    endsIn: "Offer ends in",
+    ended: "This offer has ended.",
+    proof: "★★★★★ 4.9/5 from 100,000+ reviews",
+    sameBox: "Ships in the same box, no extra shipping",
+    chargedToday: "Charged today",
+    lockTitle: "Lock in {unit} a bag",
+    todayBags: "Today: {qty} bags (months 2 & 3)",
+    thenBags: "Then every {months} months: {units} bags",
+    saveLine: "You save {bag} on every bag, about {year} a year",
     renewal: "Your subscription becomes a {months}-month box: {units} bags at {unit} per bag ({boxTotal}) every {days} days, first renewal around {date}. You can change, skip or cancel anytime from your account.",
   },
   es: {
     confirmed: "Tu pedido está confirmado. Una última oferta exclusiva antes de tu recibo",
-    addedOneMore: "Agregado a tu pedido. Una oferta exclusiva más: ",
+    addedOneMore: "Agregado a tu pedido. Una oferta más, solo en esta página:",
     waitTitle: "¡Espera! Tu pedido no está completo",
-    greatChoice: "¡Excelente elección!",
+    greatChoice: "✓ ¡Excelente elección!",
     priceExpires: "Este precio vence en ",
     offerExpires: "Esta oferta vence en ",
     quantity: "Cantidad",
@@ -112,6 +124,17 @@ const STRINGS = {
     off: "{pct}% DESC.",
     tooMany: "No hay tantas disponibles. Aún puedes agregar una.",
     renewalTitle: "Tu suscripción después de esto",
+    confirmedTitle: "✓ Pago recibido, tu pedido está confirmado",
+    onlyHere: "Antes de irte: una oferta solo para este pedido. No se volverá a mostrar.",
+    endsIn: "La oferta termina en",
+    ended: "Esta oferta ha terminado.",
+    proof: "★★★★★ 4.9/5 de más de 100,000 reseñas",
+    sameBox: "Se envía en la misma caja, sin envío extra",
+    chargedToday: "Se cobra hoy",
+    lockTitle: "Asegura {unit} por bolsa",
+    todayBags: "Hoy: {qty} bolsas (meses 2 y 3)",
+    thenBags: "Luego cada {months} meses: {units} bolsas",
+    saveLine: "Ahorras {bag} en cada bolsa, unos {year} al año",
     renewal: "Tu suscripción pasa a ser una caja de {months} meses: {units} bolsas a {unit} por bolsa ({boxTotal}) cada {days} días, primera renovación alrededor del {date}. Puedes cambiarla, saltarla o cancelarla cuando quieras desde tu cuenta.",
   },
 };
@@ -492,7 +515,7 @@ class OfferPage {
       },
       [media, this.c(View, {}, []), this.c(BlockStack, { spacing: "loose" }, details)],
     );
-    this.mount([this.header(this.accepted > 0), layout]);
+    this.mount([this.offerHeader(this.accepted > 0), layout]);
   }
 
   /** "Your subscription becomes a 3-month box: 6 bags at $29.99 per bag ($179.94) every 84 days ..." */
@@ -590,6 +613,12 @@ class OfferPage {
     if (Date.now() >= this.deadline && this.timer) {
       clearInterval(this.timer);
       this.timer = null;
+      // The countdown is real: when it ends, the offer ends (never mid-payment).
+      if (!this.accepting) {
+        track(this.input, this.funnel, this.step, "decline", { detail: "timer_ended" });
+        this.mount([this.c(CalloutBanner, { title: this.s("ended"), background: "secondary", border: "none", alignment: "center" }, [])]);
+        setTimeout(() => this.finish(), 1500);
+      }
     }
   }
 
@@ -602,6 +631,60 @@ class OfferPage {
     ]);
   }
 
+  /** Countdown header: the order is done, this is a bonus, and it really ends when the clock does. */
+  offerHeader(firstAccepted) {
+    this.timerText = this.deadline ? this.t(this.timeLeft()) : null;
+    const lines = [
+      this.c(TextBlock, { emphasized: true }, [this.t(firstAccepted ? this.s("addedOneMore") : this.s("onlyHere"))]),
+    ];
+    if (this.timerText) {
+      lines.push(
+        this.c(InlineStack, { spacing: "tight", alignment: "center" }, [
+          this.c(Text, { size: "medium" }, [this.t(this.s("endsIn"))]),
+          this.c(Text, { size: "xlarge", emphasized: true, appearance: "critical" }, [this.timerText]),
+        ]),
+      );
+    }
+    return this.c(
+      CalloutBanner,
+      { title: firstAccepted ? this.s("greatChoice") : this.s("confirmedTitle"), background: "secondary", border: "none", alignment: "center", spacing: "tight" },
+      lines,
+    );
+  }
+
+  /** "Today 2 bags $59.98 · then every 3 months 3 bags $89.97 · save $10 a bag (~$130 a year)" */
+  valueStack(step, p) {
+    const kids = Math.max(1, this.kids);
+    const unit = Number(step.renewalUnitPrice) || 0;
+    const regular = this.qty ? p.compareTotal / this.qty : 0;
+    const units = (Number(step.renewalUnitsPerKid) || 3) * kids;
+    const days = Number(step.renewalIntervalDays) || 84;
+    const perBag = Math.max(0, regular - unit);
+    const perYear = Math.round(perBag * units * (365 / days));
+    const line = (label, now, before) =>
+      this.c(Bookend, { trailing: true, alignment: "baseline" }, [
+        this.c(TextBlock, {}, [this.t(label)]),
+        this.c(InlineStack, { spacing: "xtight", alignment: "baseline" }, [
+          before > now + 0.009 ? this.c(Text, { role: "deletion", subdued: true }, [this.t(this.money(before, p.cur))]) : this.t(""),
+          this.c(Text, { emphasized: true }, [this.t(this.money(now, p.cur))]),
+        ]),
+      ]);
+    const rows = [
+      line(this.s("todayBags").replace("{qty}", String(this.qty)), p.lineTotal, p.compareTotal),
+      line(this.s("thenBags").replace("{units}", String(units)).replace("{months}", String(Math.round(days / 28))), unit * units, regular * units),
+    ];
+    if (perBag > 0.009) {
+      rows.push(
+        this.c(TextBlock, { emphasized: true, appearance: "success" }, [
+          this.t(this.s("saveLine").replace("{bag}", this.money(perBag, p.cur)).replace("{year}", this.money(perYear, p.cur))),
+        ]),
+      );
+    }
+    return this.c(Banner, { status: "success", title: this.s("lockTitle").replace("{unit}", this.money(unit, p.cur)), iconHidden: true }, [
+      this.c(BlockStack, { spacing: "tight" }, rows),
+    ]);
+  }
+
   draw() {
     const step = this.step;
     if (!step) return;
@@ -609,57 +692,65 @@ class OfferPage {
     const p = this.prices();
     const busy = this.calculating || this.accepting;
     const firstAccepted = this.accepted > 0;
+    const isBox = !!(step.renewalSwitch && Number(step.renewalUnitPrice) > 0);
 
-    // Header: confirmation + countdown
-    this.timerText = this.deadline ? this.t(this.timeLeft()) : null;
-    const headerChildren = [
-      this.c(TextBlock, {}, [
-        this.t(firstAccepted ? this.s("addedOneMore") : this.s("confirmed")),
-      ]),
-    ];
-    if (this.timerText) {
-      headerChildren.push(
-        this.c(TextBlock, { size: "small" }, [
-          this.t(this.s("priceExpires")),
-          this.c(Text, { emphasized: true, appearance: "critical" }, [this.timerText]),
-        ]),
-      );
-    }
-    const header = this.c(
-      CalloutBanner,
-      { title: firstAccepted ? this.s("greatChoice") : this.s("waitTitle"), background: "secondary", border: "none", alignment: "center", spacing: "tight" },
-      headerChildren,
-    );
+    const header = this.offerHeader(firstAccepted);
 
-    // Details column
-    const details = [];
+    // Badge + headline
+    const top = [];
     if (step.badgeText || p.pct > 0) {
       const badge = [this.fill(step.badgeText, p), p.pct > 0 ? this.s("off").replace("{pct}", String(Math.round(p.pct))) : ""].filter(Boolean).join(" · ");
-      details.push(this.c(TextBlock, { size: "small", emphasized: true, appearance: "critical" }, [this.t(badge)]));
+      top.push(this.c(TextBlock, { size: "small", emphasized: true, appearance: "critical" }, [this.t(badge)]));
     }
-    details.push(this.c(Heading, { level: 2 }, [this.t(this.fill(step.headline || step.productTitle, p))]));
-    if (step.ratingText) details.push(this.c(TextBlock, { size: "small", emphasized: true, appearance: "warning" }, [this.t(this.fill(step.ratingText, p))]));
-    if (step.subheadline) details.push(this.c(TextBlock, { subdued: true }, [this.t(this.fill(step.subheadline, p))]));
+    top.push(this.c(Heading, { level: 1 }, [this.t(this.fill(step.headline || step.productTitle, p))]));
+    top.push(
+      this.c(TextBlock, { size: "small", emphasized: true, appearance: "warning" }, [
+        this.t(step.ratingText ? this.fill(step.ratingText, p) : this.s("proof")),
+      ]),
+    );
 
-    // Price line
+    // Hero: small picture next to the price (the offer stays above the fold on phones)
     const priceParts = [];
     if (p.compareTotal > p.lineTotal + 0.009) {
       priceParts.push(this.c(Text, { role: "deletion", size: "large", subdued: true }, [this.t(this.money(p.compareTotal, p.cur))]));
     }
     priceParts.push(this.c(Text, { size: "xlarge", emphasized: true }, [this.t(this.calc ? this.money(p.lineTotal, p.cur) : "…")]));
-    if (step.showShippingNote && this.calc && p.shipping > 0.009) {
-      // Shipping is charged on top of the item price: say so right next to the price.
-      priceParts.push(this.c(Text, { size: "medium", subdued: true }, [this.t(`+ ${this.money(p.shipping, p.cur)} ${this.s("plusShipping")}`)]));
-    }
+    const priceBlock = [this.c(InlineStack, { spacing: "tight", alignment: "baseline" }, priceParts)];
     if (p.save > 0.009) {
-      priceParts.push(this.c(Text, { size: "medium", emphasized: true, appearance: "success" }, [this.t(`${this.s("youSave")} ${this.money(p.save, p.cur)}`)]));
+      priceBlock.push(this.c(TextBlock, { emphasized: true, appearance: "success" }, [this.t(`${this.s("youSave")} ${this.money(p.save, p.cur)}`)]));
     }
-    details.push(this.c(InlineStack, { spacing: "tight", alignment: "baseline" }, priceParts));
+    if (step.showShippingNote && this.calc && p.shipping > 0.009) {
+      priceBlock.push(this.c(TextBlock, { size: "small", subdued: true }, [this.t(`+ ${this.money(p.shipping, p.cur)} ${this.s("plusShipping")}`)]));
+    } else if (this.calc) {
+      priceBlock.push(this.c(TextBlock, { size: "small", subdued: true }, [this.t(this.s("sameBox"))]));
+    }
+    const hero = step.imageUrl
+      ? this.c(
+          Layout,
+          {
+            media: [
+              { viewportSize: "small", sizes: [0.34, 0.04, 0.62] },
+              { viewportSize: "medium", sizes: [0.3, 0.04, 0.66] },
+              { viewportSize: "large", sizes: [0.3, 0.04, 0.66] },
+            ],
+            blockAlignment: "center",
+          },
+          [
+            this.c(Image, { source: step.imageUrl, description: step.productTitle, aspectRatio: 1, fit: "contain" }),
+            this.c(View, {}, []),
+            this.c(BlockStack, { spacing: "xtight" }, priceBlock),
+          ],
+        )
+      : this.c(BlockStack, { spacing: "xtight" }, priceBlock);
+
+    const body = [this.c(BlockStack, { spacing: "tight" }, top), hero];
+    if (isBox) body.push(this.valueStack(step, p));
+    else if (step.subheadline) body.push(this.c(TextBlock, { subdued: true }, [this.t(this.fill(step.subheadline, p))]));
 
     // Benefits
     const bullets = (step.bullets || []).filter(Boolean);
     if (bullets.length) {
-      details.push(
+      body.push(
         this.c(
           BlockStack,
           { spacing: "xtight" },
@@ -671,7 +762,7 @@ class OfferPage {
     // Quantity
     const maxQty = Math.max(1, Number(step.maxQuantity) || 1);
     if (maxQty > 1 && !(Number(step.fixedQuantity) > 0) && !(Number(step.quantityPerKid) > 0)) {
-      details.push(
+      body.push(
         this.c(Select, {
           label: this.s("quantity"),
           value: String(this.qty),
@@ -682,64 +773,52 @@ class OfferPage {
       );
     }
 
-    // Money summary (Shopify requires the full cost to be clear before the buyer accepts)
-    details.push(this.c(Separator, {}));
-    details.push(
-      this.c(BlockStack, { spacing: "xtight" }, [
-        this.row(this.s("subtotal"), this.calc ? this.money(p.lineTotal, p.cur) : "…"),
-        this.row(this.s("shipping"), this.calc ? (p.shipping > 0 ? this.money(p.shipping, p.cur) : this.s("free")) : "…"),
-        this.row(this.s("taxes"), this.calc ? this.money(p.taxes, p.cur) : "…"),
+    // Full cost before the button (one line), then the subscription change in plain words.
+    body.push(this.c(Separator, {}));
+    body.push(this.row(this.s("chargedToday"), this.calc ? this.money(p.total, p.cur) : "…", true));
+    body.push(
+      this.c(TextBlock, { size: "small", subdued: true }, [
+        this.t(
+          this.calc
+            ? `${this.s("subtotal")} ${this.money(p.lineTotal, p.cur)} · ${this.s("shipping")} ${p.shipping > 0 ? this.money(p.shipping, p.cur) : this.s("free")} · ${this.s("taxes")} ${this.money(p.taxes, p.cur)}`
+            : "…",
+        ),
       ]),
     );
-    details.push(this.c(Separator, {}));
-    details.push(this.row(this.s("total"), this.calc ? this.money(p.total, p.cur) : "…", true));
-
-    // Auto-renewal disclosure: the subscription changes after this offer, so say exactly how before the button.
-    if (step.renewalSwitch && Number(step.renewalUnitPrice) > 0) {
-      details.push(
-        this.c(Banner, { status: "info", title: this.s("renewalTitle") }, [
-          this.c(TextBlock, { size: "small" }, [this.t(this.renewalText(step, p.cur))]),
-        ]),
+    if (isBox) {
+      body.push(
+        this.c(Banner, { status: "info", title: this.s("renewalTitle") }, [this.c(TextBlock, { size: "small" }, [this.t(this.renewalText(step, p.cur))])]),
       );
     }
-
-    if (this.error) {
-      details.push(this.c(Banner, { status: "critical" }, [this.c(TextBlock, {}, [this.t(this.error)])]));
-    }
+    if (this.error) body.push(this.c(Banner, { status: "critical" }, [this.c(TextBlock, {}, [this.t(this.error)])]));
 
     // Actions
-    details.push(
+    body.push(
       this.c(BlockStack, { spacing: "tight" }, [
         this.c(
           Button,
           { submit: true, loading: busy, loadingLabel: this.accepting ? this.s("adding") : this.s("updating"), disabled: !this.calc, onPress: () => this.accept() },
           [this.t(this.fill(step.acceptLabel || this.s("payNow"), p))],
         ),
-        this.c(Button, { subdued: true, disabled: this.accepting, onPress: () => this.decline() }, [
-          this.t(this.fill(step.declineLabel || this.s("decline"), p)),
-        ]),
+        this.c(Button, { plain: true, disabled: this.accepting, onPress: () => this.decline() }, [this.t(this.fill(step.declineLabel || this.s("decline"), p))]),
       ]),
     );
     if (step.guaranteeText) {
-      details.push(this.c(TextContainer, { alignment: "center" }, [this.c(TextBlock, { size: "small", subdued: true }, [this.t(this.fill(step.guaranteeText, p))])]));
+      body.push(this.c(TextContainer, { alignment: "center" }, [this.c(TextBlock, { size: "small", subdued: true }, [this.t(this.fill(step.guaranteeText, p))])]));
     }
 
-    const media = step.imageUrl
-      ? this.c(Image, { source: step.imageUrl, description: step.productTitle, aspectRatio: 1.35, fit: "contain", bordered: false })
-      : this.c(View, {}, []);
-
-    const layout = this.c(
+    const column = this.c(
       Layout,
       {
         media: [
-          { viewportSize: "small", sizes: [1, 0, 1], maxInlineSize: 0.9 },
-          { viewportSize: "medium", sizes: [532, 0, 1], maxInlineSize: 420 },
-          { viewportSize: "large", sizes: [560, 38, 340] },
+          { viewportSize: "small", sizes: [1], maxInlineSize: 0.95 },
+          { viewportSize: "medium", sizes: [1], maxInlineSize: 520 },
+          { viewportSize: "large", sizes: [1], maxInlineSize: 560 },
         ],
+        inlineAlignment: "center",
       },
-      [media, this.c(View, {}, []), this.c(BlockStack, { spacing: "loose" }, details)],
+      [this.c(BlockStack, { spacing: "loose" }, body)],
     );
-
-    this.mount([header, layout]);
+    this.mount([header, column]);
   }
 }
