@@ -181,7 +181,6 @@ async function createDiscountCode(shop: string, s: { discountPercent: number; di
             appliesOncePerCustomer: true,
             usageLimit: 1,
             recurringCycleLimit: 1,
-            tags: ["survey"],
           },
         },
       },

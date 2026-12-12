@@ -67,7 +67,6 @@ async function createCode(
             appliesOncePerCustomer: true,
             usageLimit: 1,
             combinesWith: { shippingDiscounts: true, orderDiscounts: false, productDiscounts: false },
-            tags: ["3mo-thankyou"],
           },
         },
       },
