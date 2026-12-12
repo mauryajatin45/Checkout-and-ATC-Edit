@@ -59,7 +59,7 @@ async function createCode(
             startsAt: new Date().toISOString(),
             endsAt,
             // One use, random code shown only on this buyer's Thank you page (the app can't read customers).
-            context: { all: "ALL" },
+            customerSelection: { all: true }, // API 2025-01 (the app's version) has no "context" yet
             customerGets: {
               value: o.free ? { percentage: 1 } : { discountAmount: { amount: o.offPerItem.toFixed(2), appliesOnEachItem: true } },
               items: { products: { productVariantsToAdd: [`gid://shopify/ProductVariant/${o.variantId}`] } },

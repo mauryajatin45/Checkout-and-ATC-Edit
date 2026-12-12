@@ -176,7 +176,7 @@ async function createDiscountCode(shop: string, s: { discountPercent: number; di
             code,
             startsAt: now.toISOString(),
             endsAt: new Date(now.getTime() + s.discountDays * 86400000).toISOString(),
-            context: { all: "ALL" },
+            customerSelection: { all: true }, // API 2025-01 (the app's version) has no "context" yet
             customerGets: { value: { percentage: s.discountPercent / 100 }, items: { all: true } },
             appliesOncePerCustomer: true,
             usageLimit: 1,
