@@ -55,7 +55,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       _max: { createdAt: true },
     }),
     prisma.extensionLog.findMany({
-      where: { path: { startsWith: "/api/post-purchase" }, NOT: { method: "OPTIONS" } },
+      where: { OR: [{ path: { startsWith: "/api/post-purchase" } }, { path: "/api/thank-you/three-month" }], NOT: { method: "OPTIONS" } },
       orderBy: { createdAt: "desc" },
       take: 80,
       select: { path: true, method: true, status: true, detail: true, createdAt: true },

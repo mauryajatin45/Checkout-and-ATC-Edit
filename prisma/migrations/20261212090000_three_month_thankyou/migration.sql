@@ -1,0 +1,27 @@
+CREATE TABLE `ThreeMonthThankYou` (
+    `id` VARCHAR(191) NOT NULL,
+    `shop` VARCHAR(191) NOT NULL,
+    `orderId` VARCHAR(191) NOT NULL,
+    `orderName` VARCHAR(191) NULL,
+    `checkoutToken` VARCHAR(191) NULL,
+    `customerId` VARCHAR(191) NULL,
+    `experimentKey` VARCHAR(191) NOT NULL,
+    `variant` VARCHAR(191) NOT NULL,
+    `funnelId` VARCHAR(191) NOT NULL,
+    `offerId` VARCHAR(191) NOT NULL,
+    `kids` INTEGER NOT NULL DEFAULT 1,
+    `quantity` INTEGER NOT NULL,
+    `unitPrice` VARCHAR(191) NOT NULL,
+    `regularPrice` VARCHAR(191) NULL,
+    `variantId` VARCHAR(191) NOT NULL,
+    `code` VARCHAR(191) NOT NULL,
+    `discountId` VARCHAR(191) NULL,
+    `status` VARCHAR(191) NOT NULL DEFAULT 'shown',
+    `addonOrderId` VARCHAR(191) NULL,
+    `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `updatedAt` DATETIME(3) NOT NULL,
+
+    UNIQUE INDEX `ThreeMonthThankYou_shop_orderId_key`(`shop`, `orderId`),
+    INDEX `ThreeMonthThankYou_shop_createdAt_idx`(`shop`, `createdAt`),
+    PRIMARY KEY (`id`)
+) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;

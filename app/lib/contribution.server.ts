@@ -161,9 +161,19 @@ export async function contributionReport(shop: string, experimentId: string, fil
     renewalsByParent.set(o.parentOrderId, list);
   }
 
+  // Thank-you page add-on orders (3-month box bought on a new checkout): part of the buyer's first purchase.
+  const addonsByParent = new Map<string, OrderRow[]>();
+  for (const o of orders) {
+    if (o.kind !== "addon" || o.excluded || !o.parentOrderId) continue;
+    const list = addonsByParent.get(o.parentOrderId) || [];
+    list.push(o);
+    addonsByParent.set(o.parentOrderId, list);
+  }
+
   // Contribution per buyer per window.
   const buyerValue = (o: OrderRow, w: number) => {
     let v = orderContribution(o, costs).contribution;
+    for (const a of addonsByParent.get(o.orderId) || []) v += orderContribution(a, costs).contribution;
     if (w > 0) {
       for (const r of renewalsByParent.get(o.orderId) || []) {
         if (r.createdAt.getTime() <= o.createdAt.getTime() + w * DAY) v += orderContribution(r, costs).contribution;
