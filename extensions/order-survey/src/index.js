@@ -32,8 +32,24 @@ export default async function () {
 }
 
 const UI = {
-  en: { other: "Other", otherLabel: "Please tell us", required: "Please answer the questions marked *.", error: "Something went wrong. Please try again.", sending: "Sending…", yourCode: "Your code", useIt: "Use it at checkout on your next order.", done: "Thanks, we already have your answers.", rating: "1 = not at all, 5 = very", choose: "Choose one" },
-  es: { other: "Otro", otherLabel: "Cuéntanos", required: "Responde las preguntas marcadas con *.", error: "Algo salió mal. Inténtalo de nuevo.", sending: "Enviando…", yourCode: "Tu código", useIt: "Úsalo al pagar en tu próximo pedido.", done: "Gracias, ya tenemos tus respuestas.", rating: "1 = nada, 5 = mucho", choose: "Elige una" },
+  en: {
+    other: "Other", otherLabel: "Please tell us", required: "Please pick an answer to continue.", error: "Something went wrong. Please try again.",
+    sending: "Getting your code…", done: "Thanks, we already have your answers.", rating: "1 = not at all, 5 = very",
+    off: (p) => `${p}% OFF`, headline: (p) => `Get ${p}% off your next order`, sub: (n) => `${n} quick taps · about 20 seconds. Your code appears right here.`,
+    step: (i, n) => `Question ${i} of ${n}`, next: "Next", back: "Back", skip: "Skip", finish: (p) => (p ? `Get my ${p}% code` : "Send my answers"),
+    left: (n) => (n === 1 ? "Last one, then your code shows up" : `${n} to go, then your code shows up`),
+    codeTitle: (p) => `Your ${p}% code is ready`, copy: "Copy code", copied: "Copied", shop: (p) => `Shop now with ${p}% off`,
+    valid: (d) => `Works once, on your next order${d ? `, for ${d} days` : ""}. Also on subscriptions (first box).`,
+  },
+  es: {
+    other: "Otro", otherLabel: "Cuéntanos", required: "Elige una respuesta para seguir.", error: "Algo salió mal. Inténtalo de nuevo.",
+    sending: "Generando tu código…", done: "Gracias, ya tenemos tus respuestas.", rating: "1 = nada, 5 = mucho",
+    off: (p) => `${p}% DESCUENTO`, headline: (p) => `Obtén ${p}% de descuento en tu próximo pedido`, sub: (n) => `${n} toques rápidos · unos 20 segundos. Tu código aparece aquí mismo.`,
+    step: (i, n) => `Pregunta ${i} de ${n}`, next: "Siguiente", back: "Atrás", skip: "Omitir", finish: (p) => (p ? `Obtener mi código de ${p}%` : "Enviar respuestas"),
+    left: (n) => (n === 1 ? "Última, y aparece tu código" : `Faltan ${n} y aparece tu código`),
+    codeTitle: (p) => `Tu código de ${p}% está listo`, copy: "Copiar código", copied: "Copiado", shop: (p) => `Comprar con ${p}% de descuento`,
+    valid: (d) => `Úsalo una vez en tu próximo pedido${d ? `, durante ${d} días` : ""}. También en suscripciones (primera caja).`,
+  },
 };
 
 class Survey {
@@ -48,6 +64,7 @@ class Survey {
     this.error = null;
     this.sending = false;
     this.done = null; // { discountCode }
+    this.step = 0;
     this.root = null;
   }
 
@@ -124,8 +141,10 @@ class Survey {
 
   async submit() {
     if (this.sending) return;
-    if (this.missing().length) {
+    const missing = this.missing();
+    if (missing.length) {
       this.error = this.ui("required");
+      this.step = Math.max(0, this.questions().indexOf(missing[0]));
       return this.draw();
     }
     if (this.isEditor) {
@@ -160,11 +179,12 @@ class Survey {
   }
 
   question(q) {
-    const label = `${q.label}${q.required ? " *" : ""}`;
+    const label = q.label;
     if (q.type === "text") {
-      const field = el("s-text-area", { label, value: this.answers[q.id] || "", rows: 2 });
-      on(field, "input", (e) => this.set(q.id, String((e && e.currentTarget && e.currentTarget.value) || field.value || "")));
-      on(field, "change", (e) => this.set(q.id, String((e && e.currentTarget && e.currentTarget.value) || field.value || "")));
+      const field = el("s-text-area", { label, value: this.answers[q.id] || "", rows: 3 });
+      const save = (e) => this.set(q.id, String((e && e.currentTarget && e.currentTarget.value) || field.value || ""));
+      on(field, "input", save);
+      on(field, "change", save);
       return field;
     }
     const multiple = q.type === "multi";
@@ -183,11 +203,12 @@ class Survey {
     on(list, "change", (e) => {
       const t = (e && e.currentTarget) || list;
       const values = (t.values || []).map(String);
-      const before = selected.has(OTHER);
       if (multiple) this.set(q.id, values);
       else this.set(q.id, q.type === "rating" ? Number(values[0]) : values[0]);
-      // Show / hide the "Other" text box.
-      if (before !== values.includes(OTHER)) this.draw();
+      this.error = null;
+      // One-tap questions move on by themselves; "Other" opens its text box instead.
+      if (!multiple && values[0] !== undefined && values[0] !== OTHER && !this.isLast()) return this.go(1);
+      this.draw();
     });
     const parts = [list];
     if (selected.has(OTHER)) {
@@ -200,31 +221,121 @@ class Survey {
     return el("s-stack", { gap: "small-200" }, parts);
   }
 
-  draw() {
-    const c = this.survey.copy || {};
-    if (this.done) {
-      const body = [el("s-heading", {}, this.done.already ? this.ui("done") : c.thanks)];
-      if (this.done.discountCode) {
-        body.push(
-          el("s-stack", { gap: "small-200" }, [
-            el("s-text", { color: "subdued" }, this.ui("yourCode")),
-            el("s-box", { padding: "base", border: "base", borderRadius: "base", background: "subdued" }, [el("s-text", { type: "strong" }, this.done.discountCode)]),
-            el("s-text", { type: "small", color: "subdued" }, this.ui("useIt")),
-          ]),
-        );
-      }
-      return this.mount(el("s-box", { padding: "base", border: "base", borderRadius: "base", background: "base" }, [el("s-stack", { gap: "base" }, body)]));
+  questions() {
+    return this.survey.questions || [];
+  }
+
+  isLast() {
+    return this.step >= this.questions().length - 1;
+  }
+
+  answered(q) {
+    const v = this.answers[q.id];
+    return !(v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length));
+  }
+
+  go(delta) {
+    const q = this.questions()[this.step];
+    if (delta > 0 && q && q.required && !this.answered(q)) {
+      this.error = this.ui("required");
+      return this.draw();
     }
-    const head = [el("s-heading", {}, c.title)];
-    if (c.intro) head.push(el("s-text", { color: "subdued" }, c.intro));
-    if (c.incentive) head.push(el("s-badge", { tone: "success" }, c.incentive));
-    const body = [el("s-stack", { gap: "small-200" }, head)];
-    for (const q of this.survey.questions || []) body.push(this.question(q));
+    this.error = null;
+    this.step = Math.max(0, Math.min(this.questions().length - 1, this.step + delta));
+    this.draw();
+  }
+
+  card(children) {
+    return el("s-box", { padding: "base", border: "base", borderRadius: "large", background: "base" }, [el("s-stack", { gap: "base" }, children)]);
+  }
+
+  storefront() {
+    try {
+      const u = val(this.api.shop && this.api.shop.storefrontUrl);
+      return String(u || "").replace(/\/+$/, "");
+    } catch (e) {
+      return "";
+    }
+  }
+
+  drawDone() {
+    const c = this.survey.copy || {};
+    const pct = this.survey.discountPercent || 0;
+    const code = this.done.discountCode;
+    if (!code) return this.mount(this.card([el("s-heading", {}, this.done.already ? this.ui("done") : c.thanks)]));
+    const parts = [
+      el("s-stack", { direction: "inline", gap: "small-200", alignItems: "center" }, [el("s-badge", { tone: "success" }, this.ui("off")(pct))]),
+      el("s-heading", {}, this.ui("codeTitle")(pct)),
+      el("s-box", { padding: "base", border: "base", borderRadius: "base", background: "subdued" }, [
+        el("s-stack", { direction: "inline", gap: "base", alignItems: "center", justifyContent: "space-between" }, [
+          el("s-text", { type: "strong" }, code),
+          el("s-button", { variant: "secondary", command: "--copy", commandFor: "zv-survey-code" }, this.ui("copy")),
+        ]),
+      ]),
+      el("s-clipboard-item", { id: "zv-survey-code", text: code }),
+    ];
+    const shop = this.storefront();
+    if (shop) parts.push(el("s-button", { variant: "primary", inlineSize: "fill", href: `${shop}/discount/${encodeURIComponent(code)}` }, this.ui("shop")(pct)));
+    parts.push(el("s-text", { type: "small", color: "subdued" }, this.ui("valid")(this.survey.discountDays || 0)));
+    if (!this.done.already && c.thanks) parts.push(el("s-text", { color: "subdued" }, c.thanks));
+    this.mount(this.card(parts));
+  }
+
+  draw() {
+    if (this.done) return this.drawDone();
+    const c = this.survey.copy || {};
+    const qs = this.questions();
+    const n = qs.length;
+    const pct = this.survey.discountPercent || 0;
+    const q = qs[this.step];
+
+    // Header: the reward first, big and clear.
+    const head = [];
+    if (pct) {
+      head.push(el("s-stack", { direction: "inline", gap: "small-200", alignItems: "center" }, [el("s-badge", { tone: "success" }, this.ui("off")(pct))]));
+      head.push(el("s-heading", {}, this.ui("headline")(pct)));
+      head.push(el("s-text", { color: "subdued" }, this.ui("sub")(n)));
+    } else {
+      head.push(el("s-heading", {}, c.title));
+      if (c.intro) head.push(el("s-text", { color: "subdued" }, c.intro));
+    }
+    const body = [el("s-stack", { gap: "small-200" }, head), el("s-divider", {})];
+
+    // One question at a time.
+    body.push(
+      el("s-stack", { direction: "inline", gap: "base", justifyContent: "space-between", alignItems: "center" }, [
+        el("s-text", { type: "small", color: "subdued" }, this.ui("step")(this.step + 1, n)),
+        pct && n - this.step - 1 > 0 ? el("s-text", { type: "small", color: "subdued" }, this.ui("left")(n - this.step - 1)) : null,
+      ]),
+    );
+    if (q) body.push(this.question(q));
     if (this.error) body.push(el("s-banner", { tone: "critical" }, [el("s-text", {}, this.error)]));
-    const button = el("s-button", { variant: "primary", inlineSize: "fill", loading: this.sending, disabled: this.sending }, this.sending ? this.ui("sending") : c.submitLabel);
-    on(button, "click", () => this.submit());
-    body.push(button);
-    this.mount(el("s-box", { padding: "base", border: "base", borderRadius: "base", background: "base" }, [el("s-stack", { gap: "base" }, body)]));
+
+    // Controls
+    const controls = [];
+    if (this.step > 0) {
+      const back = el("s-button", { variant: "secondary" }, this.ui("back"));
+      on(back, "click", () => this.go(-1));
+      controls.push(back);
+    }
+    if (this.isLast()) {
+      const send = el("s-button", { variant: "primary", loading: this.sending, disabled: this.sending }, this.sending ? this.ui("sending") : this.ui("finish")(pct));
+      on(send, "click", () => this.submit());
+      controls.push(send);
+    } else {
+      const needsNext = q && (q.type === "multi" || q.type === "text" || this.answers[q.id] === OTHER || !q.required);
+      if (needsNext) {
+        const next = el("s-button", { variant: q && !q.required && !this.answered(q) ? "secondary" : "primary" }, q && !q.required && !this.answered(q) ? this.ui("skip") : this.ui("next"));
+        on(next, "click", () => this.go(1));
+        controls.push(next);
+      } else if (q && this.answered(q)) {
+        const next = el("s-button", { variant: "primary" }, this.ui("next"));
+        on(next, "click", () => this.go(1));
+        controls.push(next);
+      }
+    }
+    if (controls.length) body.push(el("s-stack", { direction: "inline", gap: "base", justifyContent: "end" }, controls));
+    this.mount(this.card(body));
   }
 }
 

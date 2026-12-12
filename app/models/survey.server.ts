@@ -123,6 +123,7 @@ export async function publicSurvey(shop: string, lang: string, orderId: string) 
     })),
     answered: answered ? { discountCode: answered.discountCode } : null,
     discountPercent: s.discountEnabled ? s.discountPercent : 0,
+    discountDays: s.discountEnabled ? s.discountDays : 0,
   };
 }
 
