@@ -55,9 +55,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       _max: { createdAt: true },
     }),
     prisma.extensionLog.findMany({
-      where: { path: { startsWith: "/api/post-purchase" } },
+      where: { path: { startsWith: "/api/post-purchase" }, NOT: { method: "OPTIONS" } },
       orderBy: { createdAt: "desc" },
-      take: 8,
+      take: 80,
       select: { path: true, method: true, status: true, detail: true, createdAt: true },
     }),
     nextBoxSummary(session.shop),
@@ -331,12 +331,14 @@ export default function PostPurchaseIndex() {
               )}
               {recentCalls.length > 0 && (
                 <BlockStack gap="050">
-                  <Text as="p" variant="bodySm" tone="subdued">Latest calls</Text>
+                  <Text as="p" variant="bodySm" tone="subdued">Latest calls (80, newest first)</Text>
+                  <div style={{ maxHeight: 360, overflowY: "auto" }}>
                   {recentCalls.map((c, i) => (
                     <Text as="p" variant="bodySm" key={i}>
                       {`${new Date(c.createdAt).toLocaleString()} · ${c.method} ${c.path} · ${c.status}${c.detail ? ` · ${c.detail}` : ""}`}
                     </Text>
                   ))}
+                  </div>
                 </BlockStack>
               )}
             </BlockStack>
