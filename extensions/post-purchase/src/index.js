@@ -197,9 +197,11 @@ extend("Checkout::PostPurchase::ShouldRender", async ({ inputData, storage }) =>
     if (!funnel || first === -1) return { render: false };
     // Shopify keeps this storage with the checkout; a large funnel (several steps, long copy) can make it skip the
     // page. Store it only when small: Render fetches the funnel again when the storage is empty.
+    // Only a tiny marker goes in the storage: with the 3-month funnels stored (~3 KB) Shopify kept re-asking
+    // ShouldRender and never opened the page. Render fetches the funnel itself (same as on Shop Pay).
     const size = JSON.stringify({ funnel }).length;
-    if (size <= 4000) await storage.update({ funnel });
-    diag(inputData, "should_render", `yes step=${first} stored=${size <= 4000 ? size : `no(${size})`}`);
+    await storage.update({ f: 1 });
+    diag(inputData, "should_render", `yes step=${first} size=${size} stored=marker`);
     return { render: true };
   } catch (e) {
     diag(inputData, "should_render_exception", (e && e.message) || e);
@@ -252,6 +254,7 @@ class OfferPage {
     this.mount([this.c(BlockStack, { alignment: "center", spacing: "loose" }, [this.c(Spinner, { size: "large" })])]);
     const stored = this.api.storage.initialData;
     // Shop Pay renders this page on another domain, where the ShouldRender storage is not readable: fetch again.
+    diag(this.input, "render_fetch", stored && stored.funnel ? "stored" : "fetch");
     this.funnel = (stored && stored.funnel) || (await fetchFunnel(this.input));
     if (!this.funnel) return this.finish();
     const minutes = Number(this.funnel.timerMinutes) || 0;
