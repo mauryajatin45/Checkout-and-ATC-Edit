@@ -249,10 +249,16 @@ export async function refreshTestOrder(shop: string, payload: any) {
   const rows = await prisma.experimentOrder.findMany({ where: { shop, orderId: String(payload.id) }, select: { id: true } });
   if (!rows.length) return 0;
   const snap = snapshot(payload);
+  // Tagged as internal / test after the fact (e.g. "test"): leave it out of every number from now on.
+  const internal = await isInternalOrder(shop, payload);
   await prisma.experimentOrder.updateMany({
     where: { shop, orderId: String(payload.id) },
-    data: { ...snap, cancelled: !!payload.cancelled_at },
+    data: { ...snap, cancelled: !!payload.cancelled_at, ...(internal ? { excluded: true } : {}) },
   });
+  if (internal) {
+    // Its 3-month switch / renewal tracking shouldn't count either.
+    await prisma.experimentOrder.updateMany({ where: { shop, parentOrderId: String(payload.id) }, data: { excluded: true } });
+  }
   return rows.length;
 }
 
