@@ -195,8 +195,11 @@ extend("Checkout::PostPurchase::ShouldRender", async ({ inputData, storage }) =>
     const funnel = await fetchFunnel(inputData);
     const first = funnel ? nextStep(funnel, 0, null, orderProductIds(inputData)) : -1;
     if (!funnel || first === -1) return { render: false };
-    await storage.update({ funnel });
-    diag(inputData, "should_render", `yes step=${first}`);
+    // Shopify keeps this storage with the checkout; a large funnel (several steps, long copy) can make it skip the
+    // page. Store it only when small: Render fetches the funnel again when the storage is empty.
+    const size = JSON.stringify({ funnel }).length;
+    if (size <= 4000) await storage.update({ funnel });
+    diag(inputData, "should_render", `yes step=${first} stored=${size <= 4000 ? size : `no(${size})`}`);
     return { render: true };
   } catch (e) {
     diag(inputData, "should_render_exception", (e && e.message) || e);
