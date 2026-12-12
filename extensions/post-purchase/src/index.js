@@ -87,7 +87,7 @@ const STRINGS = {
     tooMany: "That many aren't available. You can still add one.",
     off: "{pct}% OFF",
     renewalTitle: "Your subscription after this",
-    confirmedTitle: "✓ Payment received, your order is confirmed",
+    confirmedTitle: "Payment received, your order is confirmed",
     onlyHere: "Before you go: one offer for this order only. It won't be shown again.",
     endsIn: "Offer ends in",
     ended: "This offer has ended.",
@@ -95,9 +95,13 @@ const STRINGS = {
     sameBox: "Ships in the same box, no extra shipping",
     chargedToday: "Charged today",
     lockTitle: "Lock in {unit} a bag",
-    todayBags: "Today: {qty} bags (months 2 & 3)",
+    todayBags: "Today: {qty} bags",
     thenBags: "Then every {months} months: {units} bags",
     saveLine: "You save {bag} on every bag, about {year} a year",
+    thenTitle: "Then every {months} months",
+    bagsFor: "bags for",
+    saveTitle: "Save {bag} a bag",
+    yearSub: "about {year} a year",
     renewal: "Your subscription becomes a {months}-month box: {units} bags at {unit} per bag ({boxTotal}) every {days} days, first renewal around {date}. You can change, skip or cancel anytime from your account.",
   },
   es: {
@@ -124,7 +128,7 @@ const STRINGS = {
     off: "{pct}% DESC.",
     tooMany: "No hay tantas disponibles. Aún puedes agregar una.",
     renewalTitle: "Tu suscripción después de esto",
-    confirmedTitle: "✓ Pago recibido, tu pedido está confirmado",
+    confirmedTitle: "Pago recibido, tu pedido está confirmado",
     onlyHere: "Antes de irte: una oferta solo para este pedido. No se volverá a mostrar.",
     endsIn: "La oferta termina en",
     ended: "Esta oferta ha terminado.",
@@ -132,9 +136,13 @@ const STRINGS = {
     sameBox: "Se envía en la misma caja, sin envío extra",
     chargedToday: "Se cobra hoy",
     lockTitle: "Asegura {unit} por bolsa",
-    todayBags: "Hoy: {qty} bolsas (meses 2 y 3)",
+    todayBags: "Hoy: {qty} bolsas",
     thenBags: "Luego cada {months} meses: {units} bolsas",
     saveLine: "Ahorras {bag} en cada bolsa, unos {year} al año",
+    thenTitle: "Luego cada {months} meses",
+    bagsFor: "bolsas por",
+    saveTitle: "Ahorra {bag} por bolsa",
+    yearSub: "unos {year} al año",
     renewal: "Tu suscripción pasa a ser una caja de {months} meses: {units} bolsas a {unit} por bolsa ({boxTotal}) cada {days} días, primera renovación alrededor del {date}. Puedes cambiarla, saltarla o cancelarla cuando quieras desde tu cuenta.",
   },
 };
@@ -634,22 +642,22 @@ class OfferPage {
   /** Countdown header: the order is done, this is a bonus, and it really ends when the clock does. */
   offerHeader(firstAccepted) {
     this.timerText = this.deadline ? this.t(this.timeLeft()) : null;
-    const lines = [
-      this.c(TextBlock, { emphasized: true }, [this.t(firstAccepted ? this.s("addedOneMore") : this.s("onlyHere"))]),
+    const parts = [
+      this.c(Banner, { status: "success", title: firstAccepted ? this.s("greatChoice") : this.s("confirmedTitle") }, [
+        this.c(TextBlock, {}, [this.t(firstAccepted ? this.s("addedOneMore") : this.s("onlyHere"))]),
+      ]),
     ];
     if (this.timerText) {
-      lines.push(
-        this.c(InlineStack, { spacing: "tight", alignment: "center" }, [
-          this.c(Text, { size: "medium" }, [this.t(this.s("endsIn"))]),
-          this.c(Text, { size: "xlarge", emphasized: true, appearance: "critical" }, [this.timerText]),
+      parts.push(
+        this.c(TextContainer, { alignment: "center" }, [
+          this.c(TextBlock, {}, [
+            this.c(Text, { size: "medium" }, [this.t(`⏱ ${this.s("endsIn")} `)]),
+            this.c(Text, { size: "xlarge", emphasized: true, appearance: "critical" }, [this.timerText]),
+          ]),
         ]),
       );
     }
-    return this.c(
-      CalloutBanner,
-      { title: firstAccepted ? this.s("greatChoice") : this.s("confirmedTitle"), background: "secondary", border: "none", alignment: "center", spacing: "tight" },
-      lines,
-    );
+    return this.c(BlockStack, { spacing: "tight" }, parts);
   }
 
   /** "Today 2 bags $59.98 · then every 3 months 3 bags $89.97 · save $10 a bag (~$130 a year)" */
@@ -669,20 +677,14 @@ class OfferPage {
           this.c(Text, { emphasized: true }, [this.t(this.money(now, p.cur))]),
         ]),
       ]);
-    const rows = [
-      line(this.s("todayBags").replace("{qty}", String(this.qty)), p.lineTotal, p.compareTotal),
-      line(this.s("thenBags").replace("{units}", String(units)).replace("{months}", String(Math.round(days / 28))), unit * units, regular * units),
-    ];
-    if (perBag > 0.009) {
-      rows.push(
-        this.c(TextBlock, { emphasized: true, appearance: "success" }, [
-          this.t(this.s("saveLine").replace("{bag}", this.money(perBag, p.cur)).replace("{year}", this.money(perYear, p.cur))),
-        ]),
-      );
-    }
-    return this.c(Banner, { status: "success", title: this.s("lockTitle").replace("{unit}", this.money(unit, p.cur)), iconHidden: true }, [
-      this.c(BlockStack, { spacing: "tight" }, rows),
+    const cell = (title, sub) => this.c(BlockStack, { spacing: "xtight" }, [this.c(TextBlock, { emphasized: true }, [this.t(title)]), this.c(TextBlock, { size: "small", subdued: true }, [this.t(sub)])]);
+    const tiles = this.c(Tiles, { maxPerLine: 3, breakAt: 420, spacing: "loose" }, [
+      cell(`🔒 ${this.s("lockTitle").replace("{unit}", this.money(unit, p.cur))}`, this.s("todayBags").replace("{qty}", String(this.qty)) + ` · ${this.money(p.lineTotal, p.cur)}`),
+      cell(`📦 ${this.s("thenTitle").replace("{months}", String(Math.round(days / 28)))}`, `${units} ${this.s("bagsFor")} ${this.money(unit * units, p.cur)}`),
+      cell(`💰 ${this.s("saveTitle").replace("{bag}", this.money(perBag, p.cur))}`, this.s("yearSub").replace("{year}", this.money(perYear, p.cur))),
     ]);
+    void line;
+    return this.c(Banner, { status: "success", iconHidden: true }, [tiles]);
   }
 
   draw() {
