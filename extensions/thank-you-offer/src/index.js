@@ -477,14 +477,37 @@ class ThankYouOffer {
     prices.push(el("s-text", { type: "strong" }, m(c.total)));
     const off = c.regularPrice > c.unitPrice ? Math.round((1 - c.unitPrice / c.regularPrice) * 100) : 0;
     if (off >= 1) prices.push(el("s-badge", { tone: "critical" }, `${off}% OFF`));
+    // Value stack: what they pay today, what every box costs after, what they save.
+    const units = 3 * c.kids;
+    const perBag = Math.max(0, c.regularPrice - c.unitPrice);
+    const perYear = Math.round(perBag * units * (365 / 84));
+    const rowEl = (label, now, before) =>
+      el("s-stack", { direction: "inline", justifyContent: "space-between", alignItems: "center", gap: "base" }, [
+        el("s-text", {}, label),
+        el("s-stack", { direction: "inline", gap: "small-200", alignItems: "center" }, [
+          before > now + 0.009 ? el("s-text", { type: "redundant", color: "subdued" }, m(before)) : null,
+          el("s-text", { type: "strong" }, m(now)),
+        ]),
+      ]);
+    const V = es
+      ? { lock: `Asegura ${m(c.unitPrice)} por bolsa`, today: `Hoy: ${c.quantity} bolsas (meses 2 y 3)`, then: `Luego cada 3 meses: ${units} bolsas`, save: `Ahorras ${m(perBag)} en cada bolsa, unos ${m(perYear)} al año`, proof: "★★★★★ 4.9/5 de más de 100,000 reseñas" }
+      : { lock: `Lock in ${m(c.unitPrice)} a bag`, today: `Today: ${c.quantity} bags (months 2 & 3)`, then: `Then every 3 months: ${units} bags`, save: `You save ${m(perBag)} on every bag, about ${m(perYear)} a year`, proof: "★★★★★ 4.9/5 from 100,000+ reviews" };
+    const stack = el("s-box", { padding: "base", borderRadius: "base", background: "subdued" }, [
+      el("s-stack", { gap: "small-200" }, [
+        el("s-text", { type: "strong" }, V.lock),
+        rowEl(V.today, c.total, c.regularTotal),
+        rowEl(V.then, c.unitPrice * units, c.regularPrice * units),
+        perBag > 0.009 ? el("s-text", { tone: "success", type: "strong" }, V.save) : null,
+      ]),
+    ]);
     const body = [
-      el("s-badge", { tone: "critical" }, T.badge),
+      el("s-stack", { direction: "inline", gap: "small-200", alignItems: "center" }, [el("s-badge", { tone: "critical" }, T.badge), off >= 1 ? el("s-badge", { tone: "success" }, `${off}% OFF`) : null]),
       el("s-heading", {}, T.head),
-      el("s-text", { color: "subdued" }, T.sub),
+      el("s-text", { type: "small", tone: "warning" }, V.proof),
+      stack,
       el("s-stack", { gap: "small-300" }, T.bullets.map((b) => el("s-text", {}, `✓ ${b}`))),
-      el("s-stack", { direction: "inline", gap: "small-200", alignItems: "center" }, prices),
     ];
-    if (c.regularTotal > c.total + 0.009) body.push(el("s-text", { type: "small", tone: "success" }, `${T.save} ${m(c.regularTotal - c.total)}`));
+
     const button = el("s-button", { variant: "primary", href: this.threeMonthUrl(), inlineSize: "fill" }, T.button);
     on(button, "click", () => {
       this.post("/api/thank-you/three-month", { action: "click", token: c.token }, true).catch(() => {});
