@@ -41,6 +41,7 @@ class ThankYouOffer {
     this.storefront = String(sf).replace(/\/$/, "");
     this.isEditor = !!(api.extension && (val(api.extension.editor) || api.extension.editor));
     this.campaign = null;
+    this.threeMonth = null; // ZOY-PP-001 3-month box for buyers the post-purchase page couldn't reach
     this.items = [];
     this.qty = {};
     this.root = null;
@@ -128,15 +129,46 @@ class ThankYouOffer {
     }
   }
 
+  checkoutToken() {
+    try {
+      return String(val(this.api.checkoutToken) || "");
+    } catch (e) {
+      return "";
+    }
+  }
+
+  /** ZOY-PP-001 groups A/B: the 3-month box for buyers who didn't get the post-purchase page (Apple Pay, Google Pay ...). */
+  async loadThreeMonth() {
+    if (this.isEditor) return;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        const res = await this.post("/api/thank-you/three-month", { orderId: this.orderRef(), checkoutToken: this.checkoutToken() });
+        const data = res.ok ? await res.json() : null;
+        if (data && data.card) {
+          this.threeMonth = data.card;
+          return;
+        }
+        if (!data || !data.retry) return;
+      } catch (e) {
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 2500));
+    }
+  }
+
   async start() {
     let data = null;
+    const [, res] = await Promise.all([
+      this.loadThreeMonth(),
+      this.post("/api/thank-you/offer", { orderId: this.orderRef(), productIds: this.orderProductIds() }).catch(() => null),
+    ]);
     try {
-      const res = await this.post("/api/thank-you/offer", { orderId: this.orderRef(), productIds: this.orderProductIds() });
-      if (res.ok) data = await res.json();
+      if (res && res.ok) data = await res.json();
     } catch (e) {}
     this.campaign = data && data.campaign;
 
     if (!this.campaign) {
+      if (this.threeMonth) return this.draw();
       if (this.isEditor) this.drawPlaceholder("No live offer matches this preview. Create one in Checkout and ATC → Thank You Page.");
       return;
     }
@@ -168,6 +200,8 @@ class ThankYouOffer {
       // One focused offer converts better than a list: products are a fallback order, show the first eligible one.
       .slice(0, 1);
     if (!this.items.length) {
+      this.campaign = null;
+      if (this.threeMonth) return this.draw();
       if (this.isEditor) this.drawPlaceholder("The offer's products are sold out or already in this order.");
       return;
     }
@@ -176,6 +210,8 @@ class ThankYouOffer {
     await this.startTimer();
     if (this.deadline && Date.now() >= this.deadline) {
       // The offer really ends when the timer says so (no resetting clocks).
+      this.campaign = null;
+      if (this.threeMonth) return this.draw();
       if (this.isEditor) this.drawPlaceholder(this.t("ended"));
       return;
     }
@@ -220,10 +256,14 @@ class ThankYouOffer {
       this.timer = null;
       // Time is up: remove the offer so the countdown means what it says.
       if (this.root && !this.isEditor) {
-        try {
-          document.body.removeChild(this.root);
-        } catch (e) {}
-        this.root = null;
+        this.campaign = null;
+        if (this.threeMonth) this.draw();
+        else {
+          try {
+            document.body.removeChild(this.root);
+          } catch (e) {}
+          this.root = null;
+        }
       }
     }
   }
@@ -276,6 +316,42 @@ class ThankYouOffer {
       .replace(/\{product\}/g, (first && first.productTitle) || "")
       .replace(/\{percent\}/g, String(Math.round(off)))
       .replace(/\{price\}/g, first ? this.money(first.unit * (this.qty[first.id] || 1), first.currency) : "");
+  }
+
+  threeMonthUrl() {
+    const c = this.threeMonth;
+    const params = [];
+    const add = (k, v) => {
+      if (v !== undefined && v !== null && String(v).trim() !== "") params.push(`${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`);
+    };
+    add("discount", c.code);
+    add("attributes[_zv_3mo]", c.token);
+    add("attributes[_zv_3mo_from_order]", this.orderRef());
+    this.prefill(add);
+    return `${this.storefront}/cart/${c.variantId}:${c.quantity}?${params.join("&")}`;
+  }
+
+  /** The buyer's email and shipping address, so the new checkout is one tap (when Shopify shares them). */
+  prefill(add) {
+    try {
+      const bi = this.api.buyerIdentity;
+      const email = bi && (val(bi.email) || "");
+      add("checkout[email]", email);
+    } catch (e) {}
+    try {
+      const a = val(this.api.shippingAddress);
+      if (a) {
+        add("checkout[shipping_address][first_name]", a.firstName);
+        add("checkout[shipping_address][last_name]", a.lastName);
+        add("checkout[shipping_address][address1]", a.address1);
+        add("checkout[shipping_address][address2]", a.address2);
+        add("checkout[shipping_address][city]", a.city);
+        add("checkout[shipping_address][province]", a.provinceCode);
+        add("checkout[shipping_address][zip]", a.zip);
+        add("checkout[shipping_address][country]", a.countryCode);
+        add("checkout[shipping_address][phone]", a.phone);
+      }
+    } catch (e) {}
   }
 
   buyUrl(item) {
@@ -372,8 +448,58 @@ class ThankYouOffer {
     return el("s-stack", { gap: "base" }, [top, actions]);
   }
 
+  threeMonthCard() {
+    const c = this.threeMonth;
+    const es = this.lang() === "es";
+    const m = (n) => this.money(n, "USD");
+    const kids = c.kids === 1 ? (es ? "1 niño" : "1 kid") : es ? `${c.kids} niños` : `${c.kids} kids`;
+    const T = es
+      ? {
+          badge: "OFERTA ÚNICA",
+          head: `Asegura tu caja de 3 meses: tus próximas ${c.quantity} bolsas por ${m(c.total)}`,
+          sub: `Llévate los meses 2 y 3 ahora a ${m(c.unitPrice)} la bolsa en vez de ${m(c.regularPrice)} (${kids} × 2 bolsas). Tu suscripción pasa a ser una caja cada 3 meses, a este mismo precio por bolsa.`,
+          bullets: [`Solo ${m(c.unitPrice)} por bolsa, en cada caja de 3 meses`, "Se envía en unos días, aparte del pedido de hoy", "Cámbiala, sáltala o cancélala cuando quieras"],
+          button: `Sí, quiero ${m(c.unitPrice)}/bolsa · ${m(c.total)}`,
+          small: "Abre un pago rápido con tus datos ya completados. Este precio es solo para tu pedido y vence en 7 días. Garantía de devolución de 60 días.",
+          save: "Ahorras",
+        }
+      : {
+          badge: "ONE-TIME OFFER",
+          head: `Lock in your 3-month box: your next ${c.quantity} bags for ${m(c.total)}`,
+          sub: `Get months 2 & 3 now at ${m(c.unitPrice)} a bag instead of ${m(c.regularPrice)} (${kids} × 2 bags). Your subscription then becomes a box every 3 months at this same per-bag price.`,
+          bullets: [`Only ${m(c.unitPrice)} per bag, on every 3-month box`, "Ships in a few days, separately from today's order", "Change, skip or cancel anytime"],
+          button: `Yes, lock in ${m(c.unitPrice)}/bag · ${m(c.total)}`,
+          small: "Opens a quick checkout with your details filled in. This price is only for your order and ends in 7 days. 60-day money-back guarantee.",
+          save: "You save",
+        };
+    const prices = [];
+    if (c.regularTotal > c.total + 0.009) prices.push(el("s-text", { type: "redundant", color: "subdued" }, m(c.regularTotal)));
+    prices.push(el("s-text", { type: "strong" }, m(c.total)));
+    const off = c.regularPrice > c.unitPrice ? Math.round((1 - c.unitPrice / c.regularPrice) * 100) : 0;
+    if (off >= 1) prices.push(el("s-badge", { tone: "critical" }, `${off}% OFF`));
+    const body = [
+      el("s-badge", { tone: "critical" }, T.badge),
+      el("s-heading", {}, T.head),
+      el("s-text", { color: "subdued" }, T.sub),
+      el("s-stack", { gap: "small-300" }, T.bullets.map((b) => el("s-text", {}, `✓ ${b}`))),
+      el("s-stack", { direction: "inline", gap: "small-200", alignItems: "center" }, prices),
+    ];
+    if (c.regularTotal > c.total + 0.009) body.push(el("s-text", { type: "small", tone: "success" }, `${T.save} ${m(c.regularTotal - c.total)}`));
+    const button = el("s-button", { variant: "primary", href: this.threeMonthUrl(), inlineSize: "fill" }, T.button);
+    on(button, "click", () => {
+      this.post("/api/thank-you/three-month", { action: "click", token: c.token }, true).catch(() => {});
+    });
+    body.push(button);
+    body.push(el("s-text", { type: "small", color: "subdued" }, T.small));
+    return el("s-box", { padding: "base", border: "base", borderRadius: "base", background: "base" }, [el("s-stack", { gap: "base" }, body)]);
+  }
+
   draw() {
     const c = this.campaign;
+    if (!c) {
+      if (this.threeMonth) this.mount(this.threeMonthCard());
+      return;
+    }
     const head = [];
     const badgeAndTimer = [];
     if (c.badgeText) badgeAndTimer.push(el("s-badge", { tone: "critical" }, this.fill(c.badgeText)));
@@ -396,7 +522,9 @@ class ThankYouOffer {
     });
     if (c.smallPrint) body.push(el("s-text", { type: "small", color: "subdued" }, this.fill(c.smallPrint)));
 
-    this.mount(el("s-box", { padding: "base", border: "base", borderRadius: "base", background: "base" }, [el("s-stack", { gap: "base" }, body)]));
+    const offerBox = el("s-box", { padding: "base", border: "base", borderRadius: "base", background: "base" }, [el("s-stack", { gap: "base" }, body)]);
+    // The 3-month box comes first: it's the bigger decision, and the adult offer still sits right under it.
+    this.mount(this.threeMonth ? el("s-stack", { gap: "base" }, [this.threeMonthCard(), offerBox]) : offerBox);
   }
 }
 

@@ -63,7 +63,7 @@ export function refundedAmount(payload: any) {
   return Math.round(total * 100) / 100;
 }
 
-function snapshot(payload: any) {
+export function snapshot(payload: any) {
   const items = countItems(payload?.line_items || []);
   const tags = String(payload?.tags || "");
   const gateways = (payload?.payment_gateway_names || []).join(" ");
@@ -156,6 +156,18 @@ export async function recordTestOrder(shop: string, payload: any, admin?: Admin)
   const excluded = await isInternalOrder(shop, payload);
   const customerId = payload.customer?.id ? String(payload.customer.id) : null;
   let n = 0;
+
+  // Thank-you page "3-month box" order: switch the first order's subscription, count it as an add-on.
+  const threeMonth = attr(payload, "_zv_3mo");
+  if (threeMonth) {
+    const { recordThreeMonthAddon } = await import("./threeMonthThankYou.server");
+    if (await recordThreeMonthAddon(shop, payload, threeMonth, excluded)) {
+      const row = await prisma.threeMonthThankYou.findFirst({ where: { shop, id: threeMonth } });
+      const exp = row ? await prisma.experiment.findFirst({ where: { shop, key: row.experimentKey } }) : null;
+      if (row) await tagOrder(admin, orderId, [`${exp?.code || row.experimentKey}:${row.variant}`, "3mo-thankyou"]);
+      return 1;
+    }
+  }
 
   // Renewal of a tagged subscription.
   const rt = renewalTag(payload);

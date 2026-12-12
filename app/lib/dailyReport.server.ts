@@ -102,6 +102,14 @@ export async function dailyReport(shop: string, opts: { hours?: number } = {}) {
       const n = (a: string, st?: string[]) => sw.filter((x) => x.variant === a && (!st || st.includes(x.status))).reduce((y, x) => y + x._count._all, 0);
       const offers3mo = arms.filter((a) => n(a) > 0 || t.variants.find((v) => v.key === a && !/control/i.test(v.name)));
       lines.push(row("Took the 3-month box", (a) => (offers3mo.includes(a) ? String(n(a)) : "n/a")));
+      // Buyers the post-purchase page can't reach (Apple Pay, Google Pay ...) get the offer on the Thank you page.
+      const ty = await prisma.threeMonthThankYou.groupBy({
+        by: ["variant", "status"],
+        where: { shop, experimentKey: t.key, createdAt: { gte: since } },
+        _count: { _all: true },
+      });
+      const tyN = (a: string, st?: string[]) => ty.filter((x) => x.variant === a && (!st || st.includes(x.status))).reduce((y, x) => y + x._count._all, 0);
+      lines.push(row("…of which on the Thank you page (Apple Pay etc.)", (a) => (offers3mo.includes(a) ? `${tyN(a, ["ordered"])} of ${tyN(a)} shown` : "n/a")));
       lines.push(
         row("Switched in Recharge (84 days)", (a) => {
           if (!offers3mo.includes(a)) return "n/a";

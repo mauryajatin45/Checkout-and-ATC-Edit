@@ -627,6 +627,36 @@ model TestOrderCleanup {
   @@index([status, cancelAfter])
 }
 
+// Thank-you page "3-month box" for buyers who couldn't see the post-purchase page (Apple Pay, Google Pay ...).
+// One row per order: the offer shown, its one-time discount code, and the add-on order once they buy it.
+model ThreeMonthThankYou {
+  id             String   @id @default(cuid())
+  shop           String
+  orderId        String
+  orderName      String?
+  checkoutToken  String?
+  customerId     String?
+  experimentKey  String
+  variant        String
+  funnelId       String
+  offerId        String
+  kids           Int      @default(1)
+  quantity       Int
+  unitPrice      String
+  regularPrice   String?
+  variantId      String
+  code           String
+  discountId     String?
+  // "shown" | "clicked" | "ordered"
+  status         String   @default("shown")
+  addonOrderId   String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([shop, orderId])
+  @@index([shop, createdAt])
+}
+
 // Post-purchase "3-month box" acceptance: switch the buyer's new Recharge subscription (background job).
 model SubSwitchRequest {
   id                     String    @id @default(cuid())
