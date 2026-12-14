@@ -112,7 +112,8 @@ export async function isInternalOrder(shop: string, payload: any) {
     .split(",")
     .map((t: string) => t.trim().toLowerCase());
   if (email && emails.some((e) => e === email || (e.startsWith("@") && email.endsWith(e)))) return true;
-  return orderTags.some((t) => tags.includes(t));
+  // "internal-test" is what we tag our own test orders with, so it always counts, whatever the settings say.
+  return orderTags.some((t) => t === "internal-test" || tags.includes(t));
 }
 
 function attr(payload: any, name: string) {
