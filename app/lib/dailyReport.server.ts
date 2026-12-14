@@ -94,9 +94,14 @@ export async function dailyReport(shop: string, opts: { hours?: number } = {}) {
     lines.push(row("Took the post-purchase offer", (a) => `${recent[a].ppAccepts} of ${recent[a].ppPages}`));
     if (!isAA) {
       // "3-month box" accepts by group, and whether Recharge was actually switched (84 days, locked price).
+      // Internal / test orders (tagged "test") are left out, like everywhere else in the report.
+      const excludedIds = (await prisma.experimentOrder.findMany({ where: { experimentId: t.id, excluded: true }, select: { orderId: true } }))
+        .map((o) => String(o.orderId).split("/").pop()!)
+        .flatMap((id) => [id, `gid://shopify/Order/${id}`]);
+      const notExcluded = excludedIds.length ? { orderId: { notIn: excludedIds } } : {};
       const sw = await prisma.subSwitchRequest.groupBy({
         by: ["variant", "status"],
-        where: { shop, experimentKey: t.key, status: { not: "signed" }, createdAt: { gte: since } },
+        where: { shop, experimentKey: t.key, status: { not: "signed" }, createdAt: { gte: since }, ...notExcluded },
         _count: { _all: true },
       });
       const n = (a: string, st?: string[]) => sw.filter((x) => x.variant === a && (!st || st.includes(x.status))).reduce((y, x) => y + x._count._all, 0);
@@ -105,7 +110,7 @@ export async function dailyReport(shop: string, opts: { hours?: number } = {}) {
       // Buyers the post-purchase page can't reach (Apple Pay, Google Pay ...) get the offer on the Thank you page.
       const ty = await prisma.threeMonthThankYou.groupBy({
         by: ["variant", "status"],
-        where: { shop, experimentKey: t.key, createdAt: { gte: since } },
+        where: { shop, experimentKey: t.key, createdAt: { gte: since }, ...notExcluded },
         _count: { _all: true },
       });
       const tyN = (a: string, st?: string[]) => ty.filter((x) => x.variant === a && (!st || st.includes(x.status))).reduce((y, x) => y + x._count._all, 0);
