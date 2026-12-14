@@ -2,6 +2,8 @@ import type { ActionFunctionArgs, LoaderFunctionArgs } from "@remix-run/node";
 import { json } from "@remix-run/node";
 import { useLoaderData, useNavigate, useSubmit, useNavigation, useActionData } from "@remix-run/react";
 import { ImportExportCard } from "../components/ImportExportCard";
+import { SetupTip, StatRow } from "../components/SetupTip";
+import { useState } from "react";
 import {
   Page,
   Layout,
@@ -17,6 +19,7 @@ import {
   Banner,
   InlineGrid,
   Thumbnail,
+  Tabs,
   List,
 } from "@shopify/polaris";
 import { TitleBar } from "@shopify/app-bridge-react";
@@ -163,6 +166,7 @@ export default function PostPurchaseIndex() {
   const submit = useSubmit();
   const navigation = useNavigation();
   const busy = navigation.state !== "idle";
+  const [tab, setTab] = useState(0);
 
   const totals = Object.values(stats).reduce(
     (a, s) => ({ views: a.views + s.views, accepts: a.accepts + s.accepts, revenue: a.revenue + s.revenue }),
@@ -211,12 +215,13 @@ export default function PostPurchaseIndex() {
         <IndexTable.Cell>
           <div onClick={(e) => e.stopPropagation()}>
             <InlineStack gap="200" align="end" wrap={false}>
-              <Button size="micro" disabled={busy} onClick={() => post("toggle", f.id, { enabled: String(!f.enabled) })}>
+              <Button size="slim" disabled={busy} onClick={() => post("toggle", f.id, { enabled: String(!f.enabled) })}>
                 {f.enabled ? "Pause" : "Go live"}
               </Button>
-              <Button size="micro" disabled={busy} onClick={() => post("duplicate", f.id)}>Duplicate</Button>
+              <Button size="slim" variant="tertiary" disabled={busy} onClick={() => post("duplicate", f.id)}>Duplicate</Button>
               <Button
-                size="micro"
+                size="slim"
+                variant="tertiary"
                 tone="critical"
                 disabled={busy}
                 onClick={() => {
@@ -232,120 +237,90 @@ export default function PostPurchaseIndex() {
     );
   });
 
+  const errorCalls = callGroups.filter((g) => g.status >= 400).reduce((x, g) => x + g._count._all, 0);
+  const toFix = (nextBox.counts.failed || 0) + (nextBox.stuck || 0) + (errorCalls ? 1 : 0);
+  const TABS = [
+    { id: "funnels", content: `Funnels (${funnels.length})` },
+    { id: "health", content: toFix ? `Health checks · ${toFix} to look at` : "Health checks" },
+    { id: "import", content: "Import / export" },
+  ];
+
   return (
     <Page
-      title="Post Purchase"
-      subtitle="One-click offers shown right after payment, before the thank-you page. Charged to the same card, no re-checkout."
+      title="Post-purchase offers"
+      subtitle="One-click offers shown right after payment, before the thank-you page. Charged to the same card."
       primaryAction={{ content: "Create funnel", onAction: () => navigate("/app/post-purchase/new") }}
-      secondaryActions={[{ content: "Funnel performance", onAction: () => navigate("/app/post-purchase/performance") }]}
+      secondaryActions={[{ content: "Performance by offer", onAction: () => navigate("/app/post-purchase/performance") }]}
     >
-      <TitleBar title="Post Purchase" />
-      <Layout>
-        <Layout.Section>
-          <Banner tone="info" title="Turn the page on in Shopify once your first funnel is live">
-            <BlockStack gap="200">
-              <Text as="p">
-                Shopify runs one post-purchase app at a time. Go to Settings → Checkout → Post-purchase page and pick
-                “Checkout and ATC”. Until then the funnels below are saved but not shown to customers.
-              </Text>
-              <InlineStack>
-                <Button url={`https://admin.shopify.com/store/${storeHandle}/settings/checkout#post-purchase`} target="_blank">
-                  Open checkout settings
-                </Button>
-              </InlineStack>
-            </BlockStack>
-          </Banner>
-        </Layout.Section>
+      <TitleBar title="Post-purchase offers" />
+      <BlockStack gap="400">
+        <StatRow
+          items={[
+            { label: "Offer pages shown, 30 days", value: totals.views.toLocaleString() },
+            { label: "Offers accepted", value: totals.accepts.toLocaleString() },
+            { label: "Acceptance rate", value: `${conv}%` },
+            { label: "Extra revenue", value: money(Math.round(totals.revenue * 100) / 100) },
+          ]}
+        />
+        <Card padding="0">
+          <Tabs tabs={TABS} selected={tab} onSelect={setTab} />
+        </Card>
 
-        <Layout.Section>
-          <InlineGrid columns={{ xs: 2, md: 4 }} gap="400">
-            {[
-              ["Views (30 days)", totals.views.toLocaleString()],
-              ["Accepted offers", totals.accepts.toLocaleString()],
-              ["Conversion", `${conv}%`],
-              ["Revenue", money(Math.round(totals.revenue * 100) / 100)],
-            ].map(([label, value]) => (
-              <Card key={label}>
-                <BlockStack gap="100">
-                  <Text as="p" variant="bodySm" tone="subdued">{label}</Text>
-                  <Text as="p" variant="headingLg">{value}</Text>
-                </BlockStack>
-              </Card>
-            ))}
-          </InlineGrid>
-        </Layout.Section>
-
-        <Layout.Section>
+        {tab === 0 && (
+          <BlockStack gap="400">
           <Card padding="0">
-            {funnels.length === 0 ? (
-              <Box padding="500">
-                <EmptyState
-                  heading="Create your first post-purchase funnel"
-                  action={{ content: "Create funnel", onAction: () => navigate("/app/post-purchase/new") }}
-                  image="https://cdn.shopify.com/s/files/1/0262/4071/2726/files/emptystate-files.png"
-                >
-                  <p>Pick which orders it shows on, the product to offer and the discount. Up to 3 offers per order.</p>
-                </EmptyState>
-              </Box>
-            ) : (
-              <IndexTable
-                resourceName={{ singular: "funnel", plural: "funnels" }}
-                itemCount={funnels.length}
-                selectable={false}
-                headings={[
-                  { title: "Funnel" },
-                  { title: "Status" },
-                  { title: "Shows on orders with" },
-                  { title: "Views", alignment: "end" },
-                  { title: "Accepted", alignment: "end" },
-                  { title: "Conv.", alignment: "end" },
-                  { title: "Revenue", alignment: "end" },
-                  { title: "", alignment: "end" },
-                ]}
-              >
-                {rows}
-              </IndexTable>
-            )}
-          </Card>
-        </Layout.Section>
-
-        <Layout.Section>
-          <Card>
-            <BlockStack gap="200">
-              <Text as="h2" variant="headingSm">Connection check (last 48 hours)</Text>
-              <Text as="p" variant="bodySm" tone="subdued">
-                Every call Shopify's post-purchase page makes to this app. No calls after real card orders means Shopify isn't
-                running the page at all (app access or the Settings → Checkout choice); non-200 statuses mean it runs but our server
-                refuses it.
-              </Text>
-              {callGroups.length === 0 ? (
-                <Text as="p" fontWeight="semibold">No calls yet.</Text>
+              {funnels.length === 0 ? (
+                <Box padding="500">
+                  <EmptyState
+                    heading="Create your first post-purchase funnel"
+                    action={{ content: "Create funnel", onAction: () => navigate("/app/post-purchase/new") }}
+                    image="https://cdn.shopify.com/s/files/1/0262/4071/2726/files/emptystate-files.png"
+                  >
+                    <p>Pick which orders it shows on, the product to offer and the discount. Up to 3 offers per order.</p>
+                  </EmptyState>
+                </Box>
               ) : (
-                <List>
-                  {callGroups.map((g) => (
-                    <List.Item key={g.path + g.status}>
-                      {`${g.path} · status ${g.status} · ${g._count._all} calls · last ${g._max.createdAt ? new Date(g._max.createdAt).toLocaleString() : "—"}`}
-                    </List.Item>
-                  ))}
-                </List>
+                <IndexTable
+                  resourceName={{ singular: "funnel", plural: "funnels" }}
+                  itemCount={funnels.length}
+                  selectable={false}
+                  headings={[
+                    { title: "Funnel" },
+                    { title: "Status" },
+                    { title: "Shows on orders with" },
+                    { title: "Views", alignment: "end" },
+                    { title: "Accepted", alignment: "end" },
+                    { title: "Conv.", alignment: "end" },
+                    { title: "Revenue", alignment: "end" },
+                    { title: "", alignment: "end" },
+                  ]}
+                >
+                  {rows}
+                </IndexTable>
               )}
-              {recentCalls.length > 0 && (
-                <BlockStack gap="050">
-                  <Text as="p" variant="bodySm" tone="subdued">Latest calls (80, newest first)</Text>
-                  <div style={{ maxHeight: 360, overflowY: "auto" }}>
-                  {recentCalls.map((c, i) => (
-                    <Text as="p" variant="bodySm" key={i}>
-                      {`${new Date(c.createdAt).toLocaleString()} · ${c.method} ${c.path} · ${c.status}${c.detail ? ` · ${c.detail}` : ""}`}
-                    </Text>
-                  ))}
-                  </div>
-                </BlockStack>
-              )}
-            </BlockStack>
-          </Card>
-        </Layout.Section>
+            </Card>
+            <SetupTip id="post-purchase" title="Setup and how a funnel is picked">
+              <BlockStack gap="200">
+                <Text as="p">
+                  Shopify runs one post-purchase app at a time: Settings → Checkout → Post-purchase page → pick “Checkout and ATC”.
+                  Until then funnels are saved but not shown.
+                </Text>
+                <InlineStack>
+                  <Button url={`https://admin.shopify.com/store/${storeHandle}/settings/checkout#post-purchase`} target="_blank">Open checkout settings</Button>
+                </InlineStack>
+              <List>
+                <List.Item>Only live funnels are used. When several match an order, the highest priority wins.</List.Item>
+                <List.Item>Shopify shows the page only for online-store orders with a shipping address, $0.50 or more.</List.Item>
+                <List.Item>An offer is skipped if the order already contains that product (you can turn this off per offer).</List.Item>
+                <List.Item>Stats count one view, accept or decline per order and offer. Revenue is what the customer was charged.</List.Item>
+              </List>
+              </BlockStack>
+            </SetupTip>
+          </BlockStack>
+        )}
 
-        <Layout.Section>
+        {tab === 1 && (
+          <BlockStack gap="400">
           <Card>
             <BlockStack gap="200">
               <Text as="h2" variant="headingSm">“Add to my next box” subscriptions (last 30 days)</Text>
@@ -385,22 +360,43 @@ export default function PostPurchaseIndex() {
               ))}
             </BlockStack>
           </Card>
-        </Layout.Section>
-
-        <Layout.Section>
           <Card>
             <BlockStack gap="200">
-              <Text as="h2" variant="headingSm">How a funnel is picked</Text>
-              <List>
-                <List.Item>Only live funnels are used. When several match an order, the highest priority wins.</List.Item>
-                <List.Item>Shopify shows the page only for online-store orders with a shipping address, $0.50 or more.</List.Item>
-                <List.Item>An offer is skipped if the order already contains that product (you can turn this off per offer).</List.Item>
-                <List.Item>Stats count one view, accept or decline per order and offer. Revenue is what the customer was charged.</List.Item>
-              </List>
+              <Text as="h2" variant="headingSm">Checkout connection (last 48 hours)</Text>
+              <Text as="p" variant="bodySm" tone="subdued">
+                Every call Shopify's post-purchase page makes to this app. No calls after real card orders means Shopify isn't
+                running the page at all (app access or the Settings → Checkout choice); non-200 statuses mean it runs but our server
+                refuses it.
+              </Text>
+              {callGroups.length === 0 ? (
+                <Text as="p" fontWeight="semibold">No calls yet.</Text>
+              ) : (
+                <List>
+                  {callGroups.map((g) => (
+                    <List.Item key={g.path + g.status}>
+                      {`${g.path} · status ${g.status} · ${g._count._all} calls · last ${g._max.createdAt ? new Date(g._max.createdAt).toLocaleString() : "—"}`}
+                    </List.Item>
+                  ))}
+                </List>
+              )}
+              {recentCalls.length > 0 && (
+                <BlockStack gap="050">
+                  <Text as="p" variant="bodySm" tone="subdued">Latest calls (80, newest first)</Text>
+                  <div style={{ maxHeight: 360, overflowY: "auto" }}>
+                  {recentCalls.map((c, i) => (
+                    <Text as="p" variant="bodySm" key={i}>
+                      {`${new Date(c.createdAt).toLocaleString()} · ${c.method} ${c.path} · ${c.status}${c.detail ? ` · ${c.detail}` : ""}`}
+                    </Text>
+                  ))}
+                  </div>
+                </BlockStack>
+              )}
             </BlockStack>
           </Card>
-        </Layout.Section>
-        <Layout.Section>
+          </BlockStack>
+        )}
+
+        {tab === 2 && (
           <ImportExportCard
             what="funnels"
             exportJson={exportJson}
@@ -412,8 +408,8 @@ export default function PostPurchaseIndex() {
               submit(fd, { method: "post" });
             }}
           />
-        </Layout.Section>
-      </Layout>
+        )}
+      </BlockStack>
     </Page>
   );
 }
