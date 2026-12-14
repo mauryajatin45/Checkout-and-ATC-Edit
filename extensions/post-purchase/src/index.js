@@ -168,7 +168,8 @@ const STRINGS = {
     surveySkip: "Skip",
     surveySend: "Get my code",
     surveySendNoReward: "Send my answers",
-    surveyPick: "Please pick an answer.",
+    surveyPick: "Please write a short answer.",
+    yourAnswer: "Your answer",
     surveyOther: "Other",
     surveyOtherLabel: "Please tell us",
     surveyThanks: "Thank you!",
@@ -276,7 +277,8 @@ const STRINGS = {
     surveySkip: "Omitir",
     surveySend: "Obtener mi código",
     surveySendNoReward: "Enviar respuestas",
-    surveyPick: "Elige una respuesta.",
+    surveyPick: "Escribe una respuesta corta.",
+    yourAnswer: "Tu respuesta",
     surveyOther: "Otro",
     surveyOtherLabel: "Cuéntanos",
     surveyThanks: "¡Gracias!",
@@ -674,7 +676,7 @@ class OfferPage {
     } else if (q.type === "rating") {
       ["1", "2", "3", "4", "5"].forEach((v) => field.push(this.c(Radio, { name: `q_${q.id}`, checked: cur === v, onChange: (on) => on && this.answer(q.id, v) }, [this.t(`${"★".repeat(Number(v))}`)])));
     } else {
-      field.push(this.c(TextField, { label: q.label, multiline: true, value: String(cur || ""), onChange: (v) => (this.answers[q.id] = v) }));
+      field.push(this.c(TextField, { label: this.s("yourAnswer"), multiline: true, value: String(cur || ""), onChange: (v) => (this.answers[q.id] = v) }));
     }
     const otherPicked = cur === "__other__" || (Array.isArray(cur) && cur.includes("__other__"));
     if (otherPicked) field.push(this.c(TextField, { label: this.s("surveyOtherLabel"), value: String(this.answers[`${q.id}__other`] || ""), onChange: (v) => (this.answers[`${q.id}__other`] = v) }));

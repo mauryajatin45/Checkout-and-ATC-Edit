@@ -45,81 +45,37 @@ export const DEFAULT_COPY: Record<"en" | "es", SurveyCopy> = {
   },
 };
 
-/** Default questions (Dec 2026): Shan asked to drop "how did you hear about us" and start with "what made you choose Zoyava". */
+/** Default questions: the 5 open questions Shan approved (Dec 14, 2026). Customers answer in their own words. */
 export const DEFAULT_QUESTIONS: SurveyQuestion[] = [
   {
-    id: "why_zoyava",
-    type: "single",
+    id: "start",
+    type: "text",
     required: true,
-    label: { en: "What made you choose Zoyava?", es: "¿Qué te hizo elegir Zoyava?" },
-    options: [
-      { en: "Natural ingredients (zeolite)", es: "Ingredientes naturales (zeolita)" },
-      { en: "Reviews from other parents", es: "Reseñas de otros padres" },
-      { en: "A recommendation (doctor, friend, creator)", es: "Una recomendación (médico, amigo, creador)" },
-      { en: "My kids like the taste", es: "A mis hijos les gusta el sabor" },
-      { en: "The price / the offer", es: "El precio / la oferta" },
-      { en: "The 60-day money-back guarantee", es: "La garantía de devolución de 60 días" },
-    ],
-    allowOther: true,
+    label: { en: "What was going on with your kid, or in your life, that made you start looking for something like Zoyava?", es: "¿Qué estaba pasando con tu hijo, o en tu vida, que te hizo empezar a buscar algo como Zoyava?" },
   },
   {
-    id: "main_reason",
-    type: "single",
-    required: true,
-    label: { en: "What's the main reason you're giving Zoyava to your family?", es: "¿Cuál es la razón principal por la que le das Zoyava a tu familia?" },
-    options: [
-      { en: "Worried about toxins / heavy metals", es: "Preocupación por toxinas / metales pesados" },
-      { en: "Focus or mood", es: "Concentración o ánimo" },
-      { en: "Sleep", es: "Sueño" },
-      { en: "Digestion / gut health", es: "Digestión / salud intestinal" },
-      { en: "Immune support", es: "Defensas" },
-      { en: "General wellness", es: "Bienestar general" },
-    ],
-    allowOther: true,
-  },
-  {
-    id: "buy_today",
-    type: "single",
-    required: true,
-    label: { en: "What made you buy today?", es: "¿Qué te hizo comprar hoy?" },
-    options: [
-      { en: "The holiday sale / discount", es: "La oferta de fiestas / el descuento" },
-      { en: "Reviews from other parents", es: "Reseñas de otros padres" },
-      { en: "The 60-day money-back guarantee", es: "La garantía de devolución de 60 días" },
-      { en: "A recommendation (doctor, friend, creator)", es: "Una recomendación (médico, amigo, creador)" },
-      { en: "I was finally ready to try it", es: "Por fin me decidí a probarlo" },
-    ],
-    allowOther: true,
-  },
-  {
-    id: "kids_ages",
-    type: "multi",
+    id: "worried",
+    type: "text",
     required: false,
-    label: { en: "How old are the kids taking it?", es: "¿Qué edad tienen los niños que lo toman?" },
-    options: [
-      { en: "3–5", es: "3–5" },
-      { en: "6–8", es: "6–8" },
-      { en: "9–12", es: "9–12" },
-      { en: "13+", es: "13+" },
-    ],
-  },
-  {
-    id: "consider_time",
-    type: "single",
-    required: false,
-    label: { en: "How long did you think about it before buying?", es: "¿Cuánto tiempo lo pensaste antes de comprar?" },
-    options: [
-      { en: "Bought the same day I found it", es: "Lo compré el mismo día que lo encontré" },
-      { en: "A few days", es: "Unos días" },
-      { en: "1–2 weeks", es: "1–2 semanas" },
-      { en: "A month or more", es: "Un mes o más" },
-    ],
+    label: { en: "What were you most worried about before you bought?", es: "¿Qué era lo que más te preocupaba antes de comprar?" },
   },
   {
     id: "almost_stopped",
     type: "text",
     required: false,
-    label: { en: "Did anything almost stop you from buying?", es: "¿Algo casi te impidió comprar?" },
+    label: { en: "What almost stopped you from buying?", es: "¿Qué casi te impidió comprar?" },
+  },
+  {
+    id: "tried_before",
+    type: "text",
+    required: false,
+    label: { en: "What did you try before Zoyava, and why didn’t it work for you?", es: "¿Qué probaste antes de Zoyava y por qué no te funcionó?" },
+  },
+  {
+    id: "tell_friend",
+    type: "text",
+    required: false,
+    label: { en: "If a friend asked you what Zoyava is, what would you tell her?", es: "Si una amiga te preguntara qué es Zoyava, ¿qué le dirías?" },
   },
 ];
 
