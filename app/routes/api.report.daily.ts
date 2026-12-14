@@ -16,6 +16,14 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const ok =
     !!row?.reportKey && key.length === row.reportKey.length && timingSafeEqual(Buffer.from(key), Buffer.from(row.reportKey));
   if (!ok) return json({ error: "not found" }, { status: 404 });
+  if (url.searchParams.get("detail") === "funnels") {
+    const store = await prisma.store.findUnique({ where: { shopDomain: shop } });
+    const funnels = store
+      ? await prisma.postPurchaseFunnel.findMany({ where: { storeId: store.id }, include: { steps: { orderBy: { position: "asc" } } }, orderBy: { priority: "desc" } })
+      : [];
+    const tests = await prisma.experiment.findMany({ where: { shop }, include: { variants: true } });
+    return json({ funnels, tests }, { headers: { "Cache-Control": "no-store" } });
+  }
   if (url.searchParams.get("detail") === "health") return json(await healthDetail(shop), { headers: { "Cache-Control": "no-store" } });
   const report = await dailyReport(shop, { hours: Number(url.searchParams.get("hours")) || 24 });
   if (url.searchParams.get("format") === "text") {
