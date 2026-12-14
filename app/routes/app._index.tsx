@@ -1,375 +1,133 @@
-import { useEffect, useState } from "react";
-import type { LoaderFunctionArgs, ActionFunctionArgs } from "@remix-run/node";
+import type { LoaderFunctionArgs } from "@remix-run/node";
 import { json } from "@remix-run/node";
-import { useLoaderData, useNavigate, useSubmit, useNavigation } from "@remix-run/react";
-import {
-  Page,
-  Layout,
-  Card,
-  IndexTable,
-  useIndexResourceState,
-  Text,
-  IndexFilters,
-  useSetIndexFiltersMode,
-  ChoiceList
-} from "@shopify/polaris";
+import { useLoaderData, useNavigate } from "@remix-run/react";
 import { TitleBar } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
+import { ensureStore, funnelStats } from "../models/postPurchase.server";
+import { contributionReport } from "../lib/contribution.server";
+import { rechargeConfigured } from "../lib/recharge.server";
+import { HomeView, type Attention, type Feature, type HomeData, type TestSummary } from "../components/HomeView";
+
+const DAY = 86400000;
+const money = (n: number) => `$${(Math.round((n || 0) * 100) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const signed = (n: number) => `${n >= 0 ? "+" : "−"}${money(Math.abs(n))}`;
+const since = (d: Date) => {
+  const h = Math.floor((Date.now() - d.getTime()) / 3600000);
+  return h < 48 ? `${h}h` : `${Math.floor(h / 24)} days`;
+};
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  const { admin, session } = await authenticate.admin(request);
+  const { session } = await authenticate.admin(request);
+  const shop = session.shop;
+  const store = await ensureStore(shop, session.accessToken || undefined);
+  const storeId = (store as any)?.id || (await prisma.store.findUnique({ where: { shopDomain: shop } }))?.id || "";
 
-  // Upsert the store
-  const store = await prisma.store.upsert({
-    where: { shopDomain: session.shop },
-    create: {
-      shopDomain: session.shop,
-      accessToken: session.accessToken || "",
-    },
-    update: {
-      accessToken: session.accessToken || "",
-    },
-  });
+  const [day, month, running, failedSwitches, failedNextBox, extErrors, funnels, tyCampaigns, upsells, timer, trust, survey, sticky, reviews] = await Promise.all([
+    funnelStats(shop, 1),
+    funnelStats(shop, 30),
+    prisma.experiment.findMany({ where: { shop, status: "running" }, include: { variants: { orderBy: { position: "asc" } } }, orderBy: { startedAt: "asc" } }),
+    prisma.subSwitchRequest.count({ where: { shop, status: "failed", createdAt: { gte: new Date(Date.now() - 7 * DAY) } } }),
+    prisma.nextBoxRequest.count({ where: { shop, status: "failed", createdAt: { gte: new Date(Date.now() - 7 * DAY) } } }),
+    prisma.extensionLog.count({ where: { status: { gte: 500 }, createdAt: { gte: new Date(Date.now() - DAY) } } }),
+    prisma.postPurchaseFunnel.findMany({ where: { storeId }, select: { enabled: true } }),
+    prisma.thankYouCampaign.findMany({ where: { storeId }, select: { enabled: true } }),
+    prisma.checkoutUpsellCampaign.findMany({ where: { storeId }, select: { enabled: true } }),
+    prisma.checkoutTimerSettings.findUnique({ where: { storeId } }),
+    prisma.checkoutTrustBlock.findUnique({ where: { storeId } }),
+    prisma.survey.findUnique({ where: { shop } }),
+    prisma.stickyAtcConfig.count({ where: { enabled: true, product: { storeId } } }),
+    prisma.checkoutConfig.count({ where: { enabled: true, product: { storeId } } }),
+  ]);
 
-  // Fetch recent products from Shopify to display
-  const response = await admin.graphql(
-    `#graphql
-      query getProducts {
-        products(first: 250, sortKey: UPDATED_AT, reverse: true) {
-          edges {
-            node {
-              id
-              title
-              handle
-            }
-          }
-        }
-      }`
-  );
-  const responseJson = await response.json();
-  const shopifyProducts = responseJson.data?.products?.edges || [];
+  const sum = (s: Record<string, { views: number; accepts: number; revenue: number }>) =>
+    Object.values(s).reduce((a, x) => ({ views: a.views + x.views, accepts: a.accepts + x.accepts, revenue: a.revenue + x.revenue }), { views: 0, accepts: 0, revenue: 0 });
+  const d = sum(day.byFunnel);
+  const m = sum(month.byFunnel);
 
-  // Sync products into our DB if not exist
-  for (const edge of shopifyProducts) {
-    const p = edge.node;
-    await prisma.product.upsert({
-      where: { id: p.id },
-      create: {
-        id: p.id,
-        storeId: store.id,
-        shopifyProductId: p.id,
-        title: p.title,
-      },
-      update: {
-        title: p.title,
-      },
+  const attention: Attention[] = [];
+  if (failedSwitches) attention.push({ tone: "critical", title: `${failedSwitches} subscription switch${failedSwitches === 1 ? "" : "es"} failed`, detail: "Customers took the 3-month box but Recharge wasn't updated.", url: "/app/experiments", action: "Review" });
+  if (failedNextBox) attention.push({ tone: "critical", title: `${failedNextBox} next-box add${failedNextBox === 1 ? "" : "s"} failed`, detail: "Accepted “add to my next box” offers that didn't reach Recharge.", url: "/app/post-purchase", action: "Retry" });
+  if (extErrors) attention.push({ tone: "warning", title: `${extErrors} checkout extension error${extErrors === 1 ? "" : "s"} today`, detail: "Some post-purchase or thank-you calls failed on our server.", url: "/app/post-purchase", action: "See health checks" });
+
+  const tests: TestSummary[] = [];
+  for (const e of running) {
+    const r: any = await contributionReport(shop, e.id).catch(() => null);
+    if (!r) continue;
+    if (e.variants.some((v) => /3-month|three/i.test(v.name)) && !rechargeConfigured())
+      attention.push({ tone: "critical", title: "Recharge isn't connected", detail: "Accepted 3-month boxes will wait until RECHARGE_API_TOKEN is set on the server.", url: `/app/experiments/${e.id}`, action: "Open test" });
+    const name = (k: string) => e.variants.find((v) => v.key === k)?.name || `Group ${k}`;
+    const pnl = (k: string) => (r.pnl || []).find((p: any) => p.arm === k) || {};
+    const base = pnl(r.control).contributionPerBuyer || 0;
+    const groups = r.arms.map((a: string) => {
+      const per = pnl(a).contributionPerBuyer || 0;
+      const diff = per - base;
+      return {
+        label: name(a),
+        perOrder: money(per),
+        vsControl: a === r.control ? null : `${signed(diff)} per order vs current`,
+        tone: a === r.control ? undefined : diff > 0.005 ? ("success" as const) : diff < -0.005 ? ("critical" as const) : undefined,
+      };
+    });
+    const challengers = r.arms.filter((a: string) => a !== r.control).map((a: string) => ({ a, diff: (pnl(a).contributionPerBuyer || 0) - base }));
+    const best = challengers.sort((x: any, y: any) => y.diff - x.diff)[0];
+    const pick = r.decision?.pick;
+    const verdict = pick
+      ? `Result: ship ${name(pick)}. ${r.decision.pickWhy || ""}`.trim()
+      : best
+        ? `${best.diff >= 0 ? "Leading" : "Closest"}: ${name(best.a)} at ${signed(best.diff)} profit per order vs the current flow. Too early to call — keep it running.`
+        : "Collecting data.";
+    const breaches = (r.guardrails || []).filter((g: any) => g.breach);
+    tests.push({
+      id: e.id,
+      name: e.name,
+      code: e.code || e.key,
+      live: e.startedAt ? since(e.startedAt) : "—",
+      orders: (r.pnl || []).reduce((x: number, p: any) => x + (p.buyers || 0), 0),
+      samplePct: r.sample?.reachedPct ?? null,
+      verdict,
+      verdictTone: pick ? "success" : best && best.diff >= 0 ? "info" : "attention",
+      groups,
+      health: breaches.length ? breaches.map((g: any) => `${g.name.replace(/^([A-Z]): /, (_: string, k: string) => `${name(k)}: `)} (${g.value})`).join(" · ") : null,
     });
   }
 
-  const products = await prisma.product.findMany({
-    where: { storeId: store.id },
-    include: { stickyAtcConfig: true, checkoutConfig: true },
-  });
+  const live = (list: { enabled: boolean }[], unit: string): Pick<Feature, "status" | "detail"> => {
+    const n = list.filter((x) => x.enabled).length;
+    if (!list.length) return { status: "Off", detail: `No ${unit}s yet` };
+    return { status: n ? "Live" : "Off", detail: `${n} of ${list.length} ${unit}${list.length === 1 ? "" : "s"} live` };
+  };
+  const features: Feature[] = [
+    { name: "Post-purchase offers", what: "One-click offers after payment, before the thank-you page", url: "/app/post-purchase", ...live(funnels, "funnel") },
+    { name: "Thank-you page offers", what: "Offers for Apple Pay, Shop Pay and other wallet buyers", url: "/app/thank-you", ...live(tyCampaigns, "offer") },
+    { name: "A/B tests", what: "Split visitors and compare offers by profit", url: "/app/experiments", status: running.length ? "Live" : "Off", detail: running.length ? `${running.length} running` : "None running" },
+    { name: "Checkout upsells", what: "Product offers inside checkout", url: "/app/upsells", ...live(upsells, "campaign") },
+    { name: "Checkout timer", what: "“Your order is reserved for…” countdown", url: "/app/timer", status: timer?.enabled ? "Live" : "Off", detail: timer ? `${timer.timerMinutes} minutes` : "Not set up" },
+    { name: "Trust badges", what: "Guarantee and shipping badges in checkout", url: "/app/trust", status: trust?.enabled ? "Live" : "Off", detail: trust ? "Set up" : "Not set up" },
+    { name: "Customer survey", what: "Questions on the thank-you page, with a reward code", url: "/app/survey", status: survey?.enabled ? "Live" : "Off", detail: survey ? "Set up" : "Not set up" },
+    { name: "Sticky add-to-cart and checkout reviews", what: "Per-product widgets", url: "/app/products", status: sticky || reviews ? "Live" : "Off", detail: `${sticky} sticky bar · ${reviews} reviews` },
+  ];
 
-  return { products };
+  const data: HomeData = {
+    attention,
+    money: [
+      { label: "Post-purchase extra revenue, last 24h", value: money(d.revenue), sub: `${d.accepts} offers accepted` },
+      { label: "Offer acceptance rate, last 24h", value: d.views ? `${Math.round((d.accepts / d.views) * 1000) / 10}%` : "—", sub: `${d.views.toLocaleString()} offer pages shown` },
+      { label: "Post-purchase extra revenue, 30 days", value: money(m.revenue), sub: `${m.accepts.toLocaleString()} offers accepted` },
+    ],
+    tests,
+    features,
+  };
+  return json(data);
 };
 
-export const action = async ({ request }: ActionFunctionArgs) => {
-  const { admin } = await authenticate.admin(request);
-  const formData = await request.formData();
-  
-  const actionType = formData.get("actionType");
-  const productIdsStr = formData.get("productIds") as string;
-  
-  if (!productIdsStr) return json({ success: false });
-  
-  const productIds = JSON.parse(productIdsStr) as string[];
-
-  if (actionType === "enable_checkout_reviews") {
-    for (const id of productIds) {
-      await prisma.checkoutConfig.upsert({
-        where: { productId: id },
-        create: { productId: id, enabled: true },
-        update: { enabled: true },
-      });
-    }
-  } else if (actionType === "disable_checkout_reviews") {
-    for (const id of productIds) {
-      await prisma.checkoutConfig.upsert({
-        where: { productId: id },
-        create: { productId: id, enabled: false },
-        update: { enabled: false },
-      });
-    }
-  } else if (actionType === "enable_sticky_atc") {
-    for (const id of productIds) {
-      await prisma.stickyAtcConfig.upsert({
-        where: { productId: id },
-        create: { productId: id, enabled: true },
-        update: { enabled: true },
-      });
-    }
-  } else if (actionType === "disable_sticky_atc") {
-    for (const id of productIds) {
-      await prisma.stickyAtcConfig.upsert({
-        where: { productId: id },
-        create: { productId: id, enabled: false },
-        update: { enabled: false },
-      });
-    }
-  }
-
-  return json({ success: true });
-};
-
-export default function Index() {
-  const { products } = useLoaderData<typeof loader>();
+export default function Home() {
+  const data = useLoaderData<typeof loader>() as unknown as HomeData;
   const navigate = useNavigate();
-
-  const [queryValue, setQueryValue] = useState("");
-  const [sortSelected, setSortSelected] = useState(["title asc"]);
-  const [stickyAtcFilter, setStickyAtcFilter] = useState<string[] | undefined>(undefined);
-  const [checkoutWidgetFilter, setCheckoutWidgetFilter] = useState<string[] | undefined>(undefined);
-
-  const filteredProducts = products.filter((product) => {
-    const matchesQuery = product.title.toLowerCase().includes(queryValue.toLowerCase());
-    
-    let matchesStickyAtc = true;
-    if (stickyAtcFilter && stickyAtcFilter.length > 0) {
-      const isEnabled = product.stickyAtcConfig?.enabled ? "enabled" : "disabled";
-      matchesStickyAtc = stickyAtcFilter.includes(isEnabled);
-    }
-    
-    let matchesCheckout = true;
-    if (checkoutWidgetFilter && checkoutWidgetFilter.length > 0) {
-      const isEnabled = product.checkoutConfig?.enabled ? "enabled" : "disabled";
-      matchesCheckout = checkoutWidgetFilter.includes(isEnabled);
-    }
-    
-    return matchesQuery && matchesStickyAtc && matchesCheckout;
-  }).sort((a, b) => {
-    const [key, direction] = sortSelected[0].split(" ");
-    
-    if (key === "title") {
-      return direction === "asc" ? a.title.localeCompare(b.title) : b.title.localeCompare(a.title);
-    } else if (key === "sticky_atc") {
-      const aVal = a.stickyAtcConfig?.enabled ? 1 : 0;
-      const bVal = b.stickyAtcConfig?.enabled ? 1 : 0;
-      return direction === "asc" ? aVal - bVal : bVal - aVal;
-    } else if (key === "checkout") {
-      const aVal = a.checkoutConfig?.enabled ? 1 : 0;
-      const bVal = b.checkoutConfig?.enabled ? 1 : 0;
-      return direction === "asc" ? aVal - bVal : bVal - aVal;
-    }
-    
-    return 0;
-  });
-
-  const resourceName = {
-    singular: "product",
-    plural: "products",
-  };
-
-  const { selectedResources, allResourcesSelected, handleSelectionChange, clearSelection } =
-    useIndexResourceState(filteredProducts);
-
-  const submit = useSubmit();
-  const nav = useNavigation();
-  const isLoading = nav.state === "submitting" || nav.state === "loading";
-
-  const { mode, setMode } = useSetIndexFiltersMode();
-
-  const onQueryChange = (value: string) => {
-    setQueryValue(value);
-    clearSelection();
-  };
-  const onQueryClear = () => {
-    setQueryValue("");
-    clearSelection();
-  };
-
-  const sortOptions = [
-    { label: "Product title A-Z", value: "title asc", directionLabel: "A-Z" },
-    { label: "Product title Z-A", value: "title desc", directionLabel: "Z-A" },
-    { label: "Sticky ATC Enabled", value: "sticky_atc desc", directionLabel: "Highest to lowest" },
-    { label: "Checkout Widget Enabled", value: "checkout desc", directionLabel: "Highest to lowest" },
-  ];
-
-  const handleStickyAtcFilterChange = (value: string[]) => setStickyAtcFilter(value);
-  const handleCheckoutWidgetFilterChange = (value: string[]) => setCheckoutWidgetFilter(value);
-
-  const filters = [
-    {
-      key: "stickyAtc",
-      label: "Sticky ATC",
-      filter: (
-        <ChoiceList
-          title="Sticky ATC"
-          titleHidden
-          choices={[
-            { label: "Enabled", value: "enabled" },
-            { label: "Disabled", value: "disabled" },
-          ]}
-          selected={stickyAtcFilter || []}
-          onChange={handleStickyAtcFilterChange}
-          allowMultiple
-        />
-      ),
-      shortcut: true,
-    },
-    {
-      key: "checkoutWidget",
-      label: "Checkout Widget",
-      filter: (
-        <ChoiceList
-          title="Checkout Widget"
-          titleHidden
-          choices={[
-            { label: "Enabled", value: "enabled" },
-            { label: "Disabled", value: "disabled" },
-          ]}
-          selected={checkoutWidgetFilter || []}
-          onChange={handleCheckoutWidgetFilterChange}
-          allowMultiple
-        />
-      ),
-      shortcut: true,
-    },
-  ];
-
-  const appliedFilters = [];
-  if (stickyAtcFilter && stickyAtcFilter.length > 0) {
-    const key = "stickyAtc";
-    appliedFilters.push({
-      key,
-      label: `Sticky ATC: ${stickyAtcFilter.join(", ")}`,
-      onRemove: () => setStickyAtcFilter(undefined),
-    });
-  }
-  if (checkoutWidgetFilter && checkoutWidgetFilter.length > 0) {
-    const key = "checkoutWidget";
-    appliedFilters.push({
-      key,
-      label: `Checkout Widget: ${checkoutWidgetFilter.join(", ")}`,
-      onRemove: () => setCheckoutWidgetFilter(undefined),
-    });
-  }
-
-  const promotedBulkActions = [
-    {
-      content: 'Enable Checkout Reviews',
-      onAction: () => {
-        submit({ actionType: 'enable_checkout_reviews', productIds: JSON.stringify(selectedResources) }, { method: 'post' });
-        clearSelection();
-      },
-    },
-    {
-      content: 'Disable Checkout Reviews',
-      onAction: () => {
-        submit({ actionType: 'disable_checkout_reviews', productIds: JSON.stringify(selectedResources) }, { method: 'post' });
-        clearSelection();
-      },
-    },
-    {
-      content: 'Enable Sticky ATC',
-      onAction: () => {
-        submit({ actionType: 'enable_sticky_atc', productIds: JSON.stringify(selectedResources) }, { method: 'post' });
-        clearSelection();
-      },
-    },
-    {
-      content: 'Disable Sticky ATC',
-      onAction: () => {
-        submit({ actionType: 'disable_sticky_atc', productIds: JSON.stringify(selectedResources) }, { method: 'post' });
-        clearSelection();
-      },
-    },
-  ];
-
-  const rowMarkup = filteredProducts.map(
-    ({ id, title, stickyAtcConfig, checkoutConfig }, index) => (
-      <IndexTable.Row
-        id={id}
-        key={id}
-        selected={selectedResources.includes(id)}
-        position={index}
-        onClick={() => navigate(`/app/products/${encodeURIComponent(id)}`)}
-      >
-        <IndexTable.Cell>
-          <Text variant="bodyMd" fontWeight="bold" as="span">
-            {title}
-          </Text>
-        </IndexTable.Cell>
-        <IndexTable.Cell>
-          {stickyAtcConfig?.enabled ? "Enabled" : "Disabled"}
-        </IndexTable.Cell>
-        <IndexTable.Cell>
-          {checkoutConfig?.enabled ? "Enabled" : "Disabled"}
-        </IndexTable.Cell>
-      </IndexTable.Row>
-    )
-  );
-
   return (
-    <Page fullWidth>
-      <TitleBar title="Dashboard - Campaigns & Products" />
-      <Layout>
-        <Layout.Section>
-          <Card padding="0">
-            <IndexFilters
-              sortOptions={sortOptions}
-              sortSelected={sortSelected as string[]}
-              queryValue={queryValue}
-              queryPlaceholder="Search products"
-              onQueryChange={onQueryChange}
-              onQueryClear={onQueryClear}
-              onSort={setSortSelected as (value: string[]) => void}
-              cancelAction={{
-                onAction: onQueryClear,
-                disabled: false,
-                loading: false,
-              }}
-              tabs={[
-                {
-                  content: 'All',
-                  id: 'all',
-                  isLocked: true,
-                  actions: []
-                }
-              ]}
-              selected={0}
-              onSelect={() => {}}
-              filters={filters}
-              appliedFilters={appliedFilters as any}
-              onClearAll={() => {
-                setStickyAtcFilter(undefined);
-                setCheckoutWidgetFilter(undefined);
-                setQueryValue("");
-              }}
-              mode={mode}
-              setMode={setMode}
-            />
-            <IndexTable
-              resourceName={resourceName}
-              itemCount={filteredProducts.length}
-              selectedItemsCount={
-                allResourcesSelected ? "All" : selectedResources.length
-              }
-              onSelectionChange={handleSelectionChange}
-              promotedBulkActions={promotedBulkActions}
-              loading={isLoading}
-              headings={[
-                { title: "Product" },
-                { title: "Sticky ATC Widget" },
-                { title: "Checkout Widget" },
-              ]}
-            >
-              {rowMarkup}
-            </IndexTable>
-          </Card>
-        </Layout.Section>
-      </Layout>
-    </Page>
+    <>
+      <TitleBar title="Overview" />
+      <HomeView data={data} go={navigate} />
+    </>
   );
 }

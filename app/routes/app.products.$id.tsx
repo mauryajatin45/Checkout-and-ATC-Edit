@@ -227,7 +227,7 @@ export default function ProductConfig() {
 
   return (
     <Page
-      breadcrumbs={[{ content: "Products", url: "/app" }]}
+      backAction={{ content: "Products", url: "/app/products" }}
       title={product.title}
     >
       <TitleBar title={product.title} />
