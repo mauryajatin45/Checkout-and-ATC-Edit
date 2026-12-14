@@ -22,15 +22,16 @@ export default function App() {
     <AppProvider isEmbeddedApp apiKey={apiKey}>
       <NavMenu>
         <Link to="/app" rel="home">
-          Home
+          Overview
         </Link>
-        <Link to="/app/timer">Checkout Timer</Link>
-        <Link to="/app/upsells">Checkout Upsells</Link>
-        <Link to="/app/post-purchase">Post Purchase</Link>
-        <Link to="/app/thank-you">Thank You Page</Link>
-        <Link to="/app/trust">Trust Badges</Link>
-        <Link to="/app/experiments">A/B Tests</Link>
-        <Link to="/app/survey">Customer Survey</Link>
+        <Link to="/app/experiments">A/B tests</Link>
+        <Link to="/app/post-purchase">Post-purchase offers</Link>
+        <Link to="/app/thank-you">Thank-you page offers</Link>
+        <Link to="/app/upsells">Checkout upsells</Link>
+        <Link to="/app/survey">Customer survey</Link>
+        <Link to="/app/timer">Checkout timer</Link>
+        <Link to="/app/trust">Trust badges</Link>
+        <Link to="/app/products">Products</Link>
       </NavMenu>
       <Outlet />
     </AppProvider>

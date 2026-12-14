@@ -227,7 +227,7 @@ export default function ProductConfig() {
 
   return (
     <Page
-      breadcrumbs={[{ content: "Products", url: "/app" }]}
+      backAction={{ content: "Products", url: "/app/products" }}
       title={product.title}
     >
       <TitleBar title={product.title} />
@@ -237,7 +237,7 @@ export default function ProductConfig() {
             {/* Checkout Widget Config */}
             <Card>
               <BlockStack gap="400">
-                <Text variant="headingMd" as="h2">Checkout Widget</Text>
+                <Text variant="headingMd" as="h2">Checkout reviews widget</Text>
                 <Checkbox
                   label="Enable Checkout Widget"
                   checked={checkoutEnabled}
@@ -276,7 +276,7 @@ export default function ProductConfig() {
             {reviewsSource === "custom" && (
               <Card>
                 <BlockStack gap="400">
-                  <Text variant="headingMd" as="h2">Manage Custom Reviews</Text>
+                  <Text variant="headingMd" as="h2">Custom reviews</Text>
                   
                   {/* List existing custom reviews */}
                   {product.customReviews?.length > 0 ? (
@@ -306,7 +306,7 @@ export default function ProductConfig() {
                   <hr style={{ margin: '10px 0', border: '1px solid #e1e3e5' }} />
                   
                   {/* Add new review form */}
-                  <Text variant="headingSm" as="h3">Add New Review</Text>
+                  <Text variant="headingSm" as="h3">Add a review</Text>
                   <TextField
                     label="Reviewer Name"
                     value={newReviewName}
@@ -350,7 +350,7 @@ export default function ProductConfig() {
             {/* Checkout Image Settings */}
             <Card>
               <BlockStack gap="400">
-                <Text variant="headingMd" as="h2">Checkout Product Image</Text>
+                <Text variant="headingMd" as="h2">Checkout product image</Text>
                 <Text as="p">Upload a 9:16 portrait image for this product to be displayed on the checkout page when enabled.</Text>
                 
                 <div style={{ marginTop: '10px' }}>
@@ -391,7 +391,7 @@ export default function ProductConfig() {
             {/* Sticky ATC Config */}
             <Card>
               <BlockStack gap="400">
-                <Text variant="headingMd" as="h2">Sticky ATC / Timer</Text>
+                <Text variant="headingMd" as="h2">Sticky add-to-cart bar and timer</Text>
                 <Checkbox
                   label="Enable Sticky ATC"
                   checked={stickyEnabled}
@@ -550,9 +550,10 @@ export default function ProductConfig() {
 
         {/* Live Preview (Placeholder) */}
         <Layout.Section variant="oneThird">
+          <div style={{ position: "sticky", top: 16 }}>
           <Card>
             <BlockStack gap="400">
-              <Text variant="headingMd" as="h2">Live Preview</Text>
+              <Text variant="headingMd" as="h2">Live preview</Text>
               <div
                 style={{
                   backgroundColor: backgroundColor,
@@ -600,6 +601,7 @@ export default function ProductConfig() {
               </div>
             </BlockStack>
           </Card>
+          </div>
         </Layout.Section>
       </Layout>
     </Page>

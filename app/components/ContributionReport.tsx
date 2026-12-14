@@ -33,7 +33,11 @@ const PNL_ROWS: Array<[string, string, "money" | "num" | "pct"]> = [
   ["Cancelled first orders", "cancelled", "num"],
 ];
 
-export function ContributionReport({ report, experimentId, isPostPurchase }: { report: any; experimentId: string; isPostPurchase: boolean }) {
+export type ReportView = "summary" | "money" | "orders";
+
+export function ContributionReport({ report, experimentId, isPostPurchase, view }: { report: any; experimentId: string; isPostPurchase: boolean; view?: ReportView }) {
+  const show = (v: ReportView) => !view || view === v;
+  const [showRules, setShowRules] = useState(false);
   const [params, setParams] = useSearchParams();
   const period = params.get("period") || "all";
   const segment = params.get("segment") || "";
@@ -101,7 +105,7 @@ export function ContributionReport({ report, experimentId, isPostPurchase }: { r
     <Card>
       <BlockStack gap="400">
         <InlineStack align="space-between" blockAlign="center">
-          <Text as="h2" variant="headingMd">Net contribution</Text>
+          <Text as="h2" variant="headingMd">{view === "money" ? "Money and funnel" : view === "orders" ? "Orders in this test" : "Profit by group"}</Text>
           <InlineStack gap="200">
             <Button url="/app/experiments/costs" variant="plain">Costs</Button>
             <Button
@@ -145,23 +149,24 @@ export function ContributionReport({ report, experimentId, isPostPurchase }: { r
         {!report.costsReady && (
           <Banner tone="warning">Unit costs aren't set yet, so contribution is revenue only. Add them under Costs.</Banner>
         )}
-        {breaches.length > 0 && (
-          <Banner tone="critical" title="Guardrail breached">
+        {!view && breaches.length > 0 && (
+          <Banner tone="critical" title="Health check needs a look">
             {breaches.map((g: any) => g.name).join(" · ")}
           </Banner>
         )}
 
+        {show("summary") && (<>
         {report.decision && (
           <Box background="bg-surface-secondary" padding="300" borderRadius="200">
             <BlockStack gap="150">
               <InlineStack gap="200" blockAlign="center">
-                <Text as="h3" variant="headingSm">Decision · {report.decision.stage}</Text>
+                <Text as="h3" variant="headingSm">Decision rule · {report.decision.stage}</Text>
                 <Badge>{`Stage 1 = day-30 contribution · bar ${report.decision.shipBar}%`}</Badge>
               </InlineStack>
               {report.decision.arms.map((d: any) => (
                 <Text as="p" variant="bodySm" key={d.arm}>
                   <b>{d.arm}</b>: {d.status}
-                  {d.pBeat !== null ? ` · P(beats control) ${d.pBeat}%` : ""}
+                  {d.pBeat !== null ? ` · ${d.pBeat}% chance it beats the current flow` : ""}
                 </Text>
               ))}
               {report.decision.pick ? (
@@ -191,7 +196,7 @@ export function ContributionReport({ report, experimentId, isPostPurchase }: { r
         </InlineStack>
         <DataTable
           columnContentTypes={["text", "numeric", "numeric", "numeric", "numeric", "numeric", "numeric", "numeric", "numeric"]}
-          headings={["Arm", "Visitors", "Buyers", "In window", "Per buyer", "vs control", "95% interval", "P(beats control)", "Per visitor (day 0)"]}
+          headings={["Group", "Visitors", "Buyers", "Counted", "Profit per buyer", "vs current flow", "Likely range", "Chance it beats current", "Profit per visitor"]}
           rows={scoreRows}
         />
         <InlineStack gap="400">
@@ -204,25 +209,28 @@ export function ContributionReport({ report, experimentId, isPostPurchase }: { r
           </Text>
           {report.excludedOrders > 0 && <Text as="span" variant="bodySm" tone="subdued">{report.excludedOrders} internal/test orders left out</Text>}
         </InlineStack>
-        <Text as="p" tone="subdued" variant="bodySm">
+        <Button variant="plain" onClick={() => setShowRules(!showRules)}>{showRules ? "Hide how the call is made" : "How the call is made"}</Button>
+        {showRules && <Text as="p" tone="subdued" variant="bodySm">
           Ship at full sample if P(beats control) ≥ 95% with no guardrail breach (≥ 99.5% at the 33% / 66% looks); kill at ≥ 90% worse or any breach; both arms win → higher contribution per buyer, too close → A; flat → keep control. Top 1% of buyers capped. Daily checks are for guardrails only.
-        </Text>
+        </Text>}
 
         <Box>
           <BlockStack gap="200">
-            <Text as="h3" variant="headingSm">Guardrails</Text>
+            <Text as="h3" variant="headingSm">Health checks</Text>
             <DataTable
               columnContentTypes={["text", "text", "text"]}
               headings={["Check", "Value", ""]}
-              rows={guardrails.map((g: any) => [g.name, g.value, g.breach ? <Badge tone="critical">Breach</Badge> : <Badge tone="success">OK</Badge>])}
+              rows={guardrails.map((g: any) => [g.name, g.value, g.breach ? <Badge tone="critical">Needs a look</Badge> : <Badge tone="success">OK</Badge>])}
             />
           </BlockStack>
         </Box>
 
+        </>)}
+        {show("money") && (<>
         {Array.isArray(report.pnl) && report.pnl.length > 0 && (
           <Box>
             <BlockStack gap="200">
-              <Text as="h3" variant="headingSm">P&L by arm (to date, first orders + renewals)</Text>
+              <Text as="h3" variant="headingSm">Profit and loss by group (to date, first orders + renewals)</Text>
               <DataTable
                 columnContentTypes={["text", ...arms.map(() => "numeric" as const)]}
                 headings={["", ...arms]}
@@ -241,6 +249,8 @@ export function ContributionReport({ report, experimentId, isPostPurchase }: { r
           </Box>
         )}
 
+        </>)}
+        {show("orders") && (<>
         {Array.isArray(report.orders) && report.orders.length > 0 && (
           <Box>
             <BlockStack gap="200">
@@ -272,16 +282,18 @@ export function ContributionReport({ report, experimentId, isPostPurchase }: { r
           </Box>
         )}
 
+        </>)}
+        {show("money") && (<>
         <Box>
           <BlockStack gap="200">
-            <Text as="h3" variant="headingSm">Funnel by arm</Text>
+            <Text as="h3" variant="headingSm">Funnel by group</Text>
             <DataTable columnContentTypes={["text", ...arms.map(() => "numeric" as const)]} headings={["Step", ...arms]} rows={funnelRows} />
           </BlockStack>
         </Box>
 
         <Box>
           <BlockStack gap="200">
-            <Text as="h3" variant="headingSm">Retention by arm</Text>
+            <Text as="h3" variant="headingSm">Retention by group</Text>
             <DataTable columnContentTypes={["text", ...arms.map(() => "text" as const)]} headings={["", ...arms.map((a: string) => `${a} (${retention.find((r: any) => r.arm === a)?.subscribers ?? 0} subs)`)]} rows={retRows} />
           </BlockStack>
         </Box>
@@ -289,7 +301,7 @@ export function ContributionReport({ report, experimentId, isPostPurchase }: { r
         <Box>
           <BlockStack gap="200">
             <InlineStack gap="300" blockAlign="center">
-              <Text as="h3" variant="headingSm">Cuts (day-0 contribution per buyer)</Text>
+              <Text as="h3" variant="headingSm">Breakdowns (day-0 profit per buyer)</Text>
               <ButtonGroup variant="segmented">
                 {cuts.map((x: any, i: number) => (
                   <Button key={x.dim} size="slim" pressed={cut === i} onClick={() => setCut(i)}>
@@ -302,6 +314,7 @@ export function ContributionReport({ report, experimentId, isPostPurchase }: { r
             <Text as="p" tone="subdued" variant="bodySm">For learning, not for picking a winner.</Text>
           </BlockStack>
         </Box>
+        </>)}
       </BlockStack>
     </Card>
   );

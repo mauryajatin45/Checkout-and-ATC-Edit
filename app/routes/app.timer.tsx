@@ -127,113 +127,86 @@ export default function CheckoutTimer() {
 
   const fontOptions = [
     { label: "Small", value: "small" },
-    { label: "Medium / Base", value: "base" },
+    { label: "Medium", value: "base" },
     { label: "Large", value: "large" },
-    { label: "Extra Large", value: "extraLarge" },
+    { label: "Extra large", value: "extraLarge" },
   ];
 
+  const mm = String(Math.max(0, Number(timerMinutes) || 0)).padStart(2, "0");
   return (
-    <Page>
-      <TitleBar title="Checkout Reservation Timer">
-        <button variant="primary" onClick={handleSave} disabled={isSaving}>
-          {isSaving ? "Saving..." : "Save Settings"}
-        </button>
-      </TitleBar>
+    <Page
+      title="Checkout timer"
+      subtitle="A “your order is reserved for…” countdown at the top of checkout."
+      titleMetadata={<Badge tone={enabled ? "success" : undefined}>{enabled ? "Live" : "Off"}</Badge>}
+      primaryAction={{ content: "Save", onAction: handleSave, loading: isSaving }}
+    >
+      <TitleBar title="Checkout timer" />
       <Layout>
         <Layout.Section>
-          <Card>
-            <BlockStack gap="400">
-              <InlineStack align="space-between" blockAlign="center">
-                <Text variant="headingMd" as="h2">Global Checkout Timer</Text>
-                <Badge tone={enabled ? "success" : "critical"}>
-                  {enabled ? "Active" : "Disabled"}
-                </Badge>
-              </InlineStack>
-
-              {!enabled && (
-                <Banner tone="warning">
-                  <p>The timer is currently <strong>turned off</strong>. It will not display on your checkout page.</p>
-                </Banner>
-              )}
-
-              <Text as="p">
-                Enable and configure a reservation timer for your checkout page. You can toggle this on or off at any time.
-              </Text>
-
-              <Checkbox
-                label="Enable Checkout Timer"
-                checked={enabled}
-                onChange={setEnabled}
-                helpText="Uncheck this box and click Save Settings to hide the timer from checkout."
-              />
-
-              <TextField
-                label="Timer Text"
-                value={text}
-                onChange={setText}
-                autoComplete="off"
-                disabled={!enabled}
-              />
-
-              <TextField
-                label="Timer Duration (Minutes)"
-                type="number"
-                value={timerMinutes}
-                onChange={setTimerMinutes}
-                autoComplete="off"
-                disabled={!enabled}
-              />
-
-              <Checkbox
-                label="Show Checkmark Icon"
-                checked={iconEnabled}
-                onChange={setIconEnabled}
-                disabled={!enabled}
-              />
-              
-              <Select
-                label="Font Size"
-                options={fontOptions}
-                onChange={setFontSize}
-                value={fontSize}
-                disabled={!enabled}
-              />
-
-              <InlineStack gap="400">
-                <BlockStack gap="200">
-                  <Text as="span" variant="bodyMd">Background Color (Checkout overrides this with native Banner colors)</Text>
-                  <ColorPicker onChange={setBgColorHsb} color={bgColorHsb} />
-                  <TextField label="Hex" value={backgroundColor} onChange={setBackgroundColor} autoComplete="off" disabled={!enabled} />
-                </BlockStack>
-                <BlockStack gap="200">
-                  <Text as="span" variant="bodyMd">Text Color (Checkout overrides this)</Text>
-                  <ColorPicker onChange={setTextColorHsb} color={textColorHsb} />
-                  <TextField label="Hex" value={textColor} onChange={setTextColor} autoComplete="off" disabled={!enabled} />
-                </BlockStack>
-              </InlineStack>
-
-              <Text variant="headingSm" as="h3">Live Preview</Text>
-              <div style={{ padding: '16px', backgroundColor, color: textColor, borderRadius: '8px', border: '1px solid #ccc', opacity: enabled ? 1 : 0.4 }}>
-                <InlineStack gap="200" align="start">
-                  {iconEnabled && (
-                    <svg viewBox="0 0 20 20" width="20" height="20" fill={textColor}>
-                      <path d="M10 2a8 8 0 100 16 8 8 0 000-16zM8 13.5l-3.5-3.5 1.41-1.41L8 10.67l6.09-6.09L15.5 6 8 13.5z" />
-                    </svg>
-                  )}
-                  <BlockStack>
-                    <Text as="span" variant="bodyMd">{text}</Text>
-                    <Text as="span" variant="headingMd" fontWeight="bold">0{timerMinutes}:00</Text>
+          <BlockStack gap="400">
+            <Card>
+              <BlockStack gap="400">
+                <Text variant="headingMd" as="h2">Timer</Text>
+                <Checkbox
+                  label="Show the timer in checkout"
+                  checked={enabled}
+                  onChange={setEnabled}
+                  helpText="Turn off and save to hide it."
+                />
+                <TextField label="Text" value={text} onChange={setText} autoComplete="off" disabled={!enabled} />
+                <InlineStack gap="400" wrap>
+                  <div style={{ minWidth: 160 }}>
+                    <TextField label="Countdown" type="number" suffix="minutes" value={timerMinutes} onChange={setTimerMinutes} autoComplete="off" disabled={!enabled} />
+                  </div>
+                  <div style={{ minWidth: 200 }}>
+                    <Select label="Text size" options={fontOptions} onChange={setFontSize} value={fontSize} disabled={!enabled} />
+                  </div>
+                </InlineStack>
+                <Checkbox label="Show the check-mark icon" checked={iconEnabled} onChange={setIconEnabled} disabled={!enabled} />
+              </BlockStack>
+            </Card>
+            <Card>
+              <BlockStack gap="300">
+                <Text variant="headingMd" as="h2">Colours</Text>
+                <Text as="p" variant="bodySm" tone="subdued">Shopify's checkout uses its own banner colours, so these mostly affect the preview.</Text>
+                <InlineStack gap="600" wrap>
+                  <BlockStack gap="200">
+                    <Text as="span" variant="bodyMd">Background</Text>
+                    <ColorPicker onChange={setBgColorHsb} color={bgColorHsb} />
+                    <TextField label="Hex" labelHidden value={backgroundColor} onChange={setBackgroundColor} autoComplete="off" disabled={!enabled} />
+                  </BlockStack>
+                  <BlockStack gap="200">
+                    <Text as="span" variant="bodyMd">Text</Text>
+                    <ColorPicker onChange={setTextColorHsb} color={textColorHsb} />
+                    <TextField label="Hex" labelHidden value={textColor} onChange={setTextColor} autoComplete="off" disabled={!enabled} />
                   </BlockStack>
                 </InlineStack>
-              </div>
-
-              <InlineStack align="end">
-                <Button variant="primary" onClick={handleSave} loading={isSaving}>
-                  Save Settings
-                </Button>
-              </InlineStack>
-            </BlockStack>
-          </Card>
+              </BlockStack>
+            </Card>
+          </BlockStack>
+        </Layout.Section>
+        <Layout.Section variant="oneThird">
+          <div style={{ position: "sticky", top: 16 }}>
+            <Card>
+              <BlockStack gap="300">
+                <Text variant="headingSm" as="h2">Preview</Text>
+                <div style={{ padding: "16px", backgroundColor, color: textColor, borderRadius: "8px", border: "1px solid #ccc", opacity: enabled ? 1 : 0.4 }}>
+                  <InlineStack gap="200" align="start" wrap={false}>
+                    {iconEnabled && (
+                      <svg viewBox="0 0 20 20" width="20" height="20" fill={textColor}>
+                        <path d="M10 2a8 8 0 100 16 8 8 0 000-16zM8 13.5l-3.5-3.5 1.41-1.41L8 10.67l6.09-6.09L15.5 6 8 13.5z" />
+                      </svg>
+                    )}
+                    <BlockStack>
+                      <Text as="span" variant="bodyMd">{text}</Text>
+                      <Text as="span" variant="headingMd" fontWeight="bold">{`${mm}:00`}</Text>
+                    </BlockStack>
+                  </InlineStack>
+                </div>
+                {!enabled && <Text as="p" variant="bodySm" tone="subdued">The timer is off, so customers don't see it.</Text>}
+              </BlockStack>
+            </Card>
+          </div>
         </Layout.Section>
       </Layout>
     </Page>

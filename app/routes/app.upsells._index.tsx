@@ -11,6 +11,7 @@ import {
   Badge,
   Button,
   InlineStack,
+  BlockStack,
   EmptyState,
   Box,
 } from "@shopify/polaris";
@@ -143,55 +144,38 @@ export default function UpsellsIndex() {
 
   const rowMarkup = campaigns.map(
     ({ id, name, enabled, sourcePage, headline, items }, index) => (
-      <IndexTable.Row id={id} key={id} position={index}>
+      <IndexTable.Row id={id} key={id} position={index} onClick={() => navigate(`/app/upsells/${id}`)}>
         <IndexTable.Cell>
-          <Text variant="bodyMd" fontWeight="bold" as="span">
-            <Link to={`/app/upsells/${id}`} style={{ textDecoration: "none", color: "inherit" }}>
-              {name}
-            </Link>
-          </Text>
+          <BlockStack gap="050">
+            <Text variant="bodyMd" fontWeight="semibold" as="span">{name}</Text>
+            <Text variant="bodySm" tone="subdued" as="span" truncate>{headline || "No headline set"}</Text>
+          </BlockStack>
         </IndexTable.Cell>
         <IndexTable.Cell>
-          <Badge tone={enabled ? "success" : "subdued"}>
-            {enabled ? "Active" : "Inactive"}
-          </Badge>
+          <Badge tone={enabled ? "success" : undefined}>{enabled ? "Live" : "Paused"}</Badge>
         </IndexTable.Cell>
         <IndexTable.Cell>
-          <Text variant="bodyMd" as="span">
-            <code>{sourcePage || "* (All pages)"}</code>
-          </Text>
+          <Text variant="bodySm" as="span">{!sourcePage || sourcePage === "*" ? "All pages" : sourcePage}</Text>
         </IndexTable.Cell>
         <IndexTable.Cell>
-          <Text variant="bodySm" tone="subdued" as="span" truncate>
-            {headline || "No headline set"}
-          </Text>
+          <Text as="span" numeric>{items.length}</Text>
         </IndexTable.Cell>
         <IndexTable.Cell>
-          <Badge tone="info">{`${items.length} product${items.length === 1 ? "" : "s"}`}</Badge>
-        </IndexTable.Cell>
-        <IndexTable.Cell>
-          <InlineStack gap="200" align="end">
-            <Button
-              size="micro"
-              variant={enabled ? "secondary" : "primary"}
-              onClick={() => handleToggle(id, enabled)}
-            >
-              {enabled ? "Deactivate" : "Activate"}
+          <div onClick={(e) => e.stopPropagation()}>
+          <InlineStack gap="200" align="end" wrap={false}>
+            <Button size="slim" onClick={() => handleToggle(id, enabled)}>
+              {enabled ? "Pause" : "Go live"}
             </Button>
             <Button
-              size="micro"
-              onClick={() => navigate(`/app/upsells/${id}`)}
-            >
-              Edit
-            </Button>
-            <Button
-              size="micro"
+              size="slim"
+              variant="tertiary"
               tone="critical"
               onClick={() => handleDelete(id, name)}
             >
               Delete
             </Button>
           </InlineStack>
+          </div>
         </IndexTable.Cell>
       </IndexTable.Row>
     )
@@ -199,14 +183,14 @@ export default function UpsellsIndex() {
 
   return (
     <Page
-      title="Checkout Upsell Campaigns"
-      subtitle="Show targeted upsell products in checkout based on which page the customer came from."
+      title="Checkout upsells"
+      subtitle="Product offers inside checkout, matched to the page the customer came from."
       primaryAction={{
-        content: "Create Campaign",
+        content: "Create campaign",
         onAction: () => navigate("/app/upsells/new"),
       }}
     >
-      <TitleBar title="Checkout Upsells" />
+      <TitleBar title="Checkout upsells" />
       <Layout>
         <Layout.Section>
           <Card padding="0">
@@ -215,7 +199,7 @@ export default function UpsellsIndex() {
                 <EmptyState
                   heading="Create your first checkout upsell"
                   action={{
-                    content: "Create Campaign",
+                    content: "Create campaign",
                     onAction: () => navigate("/app/upsells/new"),
                   }}
                   image="https://cdn.shopify.com/s/files/1/0262/4071/2726/files/emptystate-files.png"
@@ -231,12 +215,11 @@ export default function UpsellsIndex() {
                 resourceName={resourceName}
                 itemCount={campaigns.length}
                 headings={[
-                  { title: "Campaign Name" },
+                  { title: "Campaign" },
                   { title: "Status" },
-                  { title: "Source Page Path" },
-                  { title: "Headline" },
-                  { title: "Products" },
-                  { title: "Actions", alignment: "end" },
+                  { title: "Shows for visitors from" },
+                  { title: "Products", alignment: "end" },
+                  { title: "", alignment: "end" },
                 ]}
                 selectable={false}
               >

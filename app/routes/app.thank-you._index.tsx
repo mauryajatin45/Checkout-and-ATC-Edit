@@ -18,6 +18,7 @@ import {
   Thumbnail,
   List,
 } from "@shopify/polaris";
+import { SetupTip, StatRow } from "../components/SetupTip";
 import { TitleBar } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
 import { ensureStore } from "../models/postPurchase.server";
@@ -104,12 +105,13 @@ export default function ThankYouIndex() {
         <IndexTable.Cell>
           <div onClick={(e) => e.stopPropagation()}>
             <InlineStack gap="100" wrap={false}>
-              <Button size="micro" disabled={busy} onClick={() => post("toggle", c.id, { enabled: String(!c.enabled) })}>
+              <Button size="slim" disabled={busy} onClick={() => post("toggle", c.id, { enabled: String(!c.enabled) })}>
                 {c.enabled ? "Pause" : "Go live"}
               </Button>
-              <Button size="micro" disabled={busy} onClick={() => post("duplicate", c.id)}>Copy</Button>
+              <Button size="slim" variant="tertiary" disabled={busy} onClick={() => post("duplicate", c.id)}>Duplicate</Button>
               <Button
-                size="micro"
+                size="slim"
+                variant="tertiary"
                 tone="critical"
                 disabled={busy}
                 onClick={() => {
@@ -127,81 +129,56 @@ export default function ThankYouIndex() {
 
   return (
     <Page
-      title="Thank You Page"
-      subtitle="A last offer on Shopify's Thank you page. “Buy now” opens a quick new checkout with the customer's details filled in."
+      title="Thank-you page offers"
+      subtitle="A last offer on Shopify's thank-you page. Reaches Apple Pay, Shop Pay and PayPal buyers who skip the post-purchase page."
       primaryAction={{ content: "Create offer", onAction: () => navigate("/app/thank-you/new") }}
     >
-      <TitleBar title="Thank You Page" />
-      <Layout>
-        <Layout.Section>
-          <Banner tone="info" title="Add the block to the Thank you page once">
-            <BlockStack gap="200">
-              <Text as="p">
-                In the checkout editor, open the Thank you page, click “Add block” and choose “Thank You Offer”. Place it under
-                the confirmation, where Upsell.com's slot is today, and remove that slot so customers don't see two offers.
-              </Text>
-              <InlineStack>
-                <Button url={`https://admin.shopify.com/store/${storeHandle}/settings/checkout/editor?page=thank-you`} target="_blank">
-                  Open checkout editor
-                </Button>
-              </InlineStack>
-            </BlockStack>
-          </Banner>
-        </Layout.Section>
-
-        <Layout.Section>
-          <InlineGrid columns={{ xs: 1, sm: 3 }} gap="400">
-            {[
-              ["Views (30 days)", totals.views.toLocaleString()],
-              ["“Buy now” clicks", totals.clicks.toLocaleString()],
-              ["Click rate", `${ctr}%`],
-            ].map(([label, value]) => (
-              <Card key={label}>
-                <BlockStack gap="100">
-                  <Text as="p" variant="bodySm" tone="subdued">{label}</Text>
-                  <Text as="p" variant="headingLg">{value}</Text>
-                </BlockStack>
-              </Card>
-            ))}
-          </InlineGrid>
-        </Layout.Section>
-
-        <Layout.Section>
+      <TitleBar title="Thank-you page offers" />
+      <BlockStack gap="400">
+        <StatRow
+          items={[
+            { label: "Offers shown, 30 days", value: totals.views.toLocaleString() },
+            { label: "“Buy now” clicks", value: totals.clicks.toLocaleString() },
+            { label: "Click rate", value: `${ctr}%` },
+          ]}
+        />
           <Card padding="0">
-            {campaigns.length === 0 ? (
-              <Box padding="500">
-                <EmptyState
-                  heading="Create your first thank-you offer"
-                  action={{ content: "Create offer", onAction: () => navigate("/app/thank-you/new") }}
-                  image="https://cdn.shopify.com/s/files/1/0262/4071/2726/files/emptystate-files.png"
-                >
-                  <p>Pick up to 3 products, an optional discount code and the copy. Shown to every customer after checkout.</p>
-                </EmptyState>
-              </Box>
-            ) : (
-              <IndexTable
-                resourceName={{ singular: "offer", plural: "offers" }}
-                itemCount={campaigns.length}
-                selectable={false}
-                headings={[
-                  { title: "Offer" },
-                  { title: "Status" },
-                  { title: "Views", alignment: "end" },
-                  { title: "Clicks", alignment: "end" },
-                  { title: "CTR", alignment: "end" },
-                  { title: "" },
-                ]}
+          {campaigns.length === 0 ? (
+            <Box padding="500">
+              <EmptyState
+                heading="Create your first thank-you offer"
+                action={{ content: "Create offer", onAction: () => navigate("/app/thank-you/new") }}
+                image="https://cdn.shopify.com/s/files/1/0262/4071/2726/files/emptystate-files.png"
               >
-                {rows}
-              </IndexTable>
-            )}
-          </Card>
-        </Layout.Section>
-
-        <Layout.Section>
-          <Card>
-            <BlockStack gap="200">
-              <Text as="h2" variant="headingSm">How it works</Text>
+                <p>Pick up to 3 products, an optional discount code and the copy. Shown to every customer after checkout.</p>
+              </EmptyState>
+            </Box>
+          ) : (
+            <IndexTable
+              resourceName={{ singular: "offer", plural: "offers" }}
+              itemCount={campaigns.length}
+              selectable={false}
+              headings={[
+                { title: "Offer" },
+                { title: "Status" },
+                { title: "Views", alignment: "end" },
+                { title: "Clicks", alignment: "end" },
+                { title: "Click rate", alignment: "end" },
+                { title: "" },
+              ]}
+            >
+              {rows}
+            </IndexTable>
+          )}
+        </Card>
+        <SetupTip id="thank-you" title="Setup and how it works">
+          <BlockStack gap="200">
+            <Text as="p">
+              In the checkout editor, open the Thank you page, click “Add block” and choose “Thank You Offer”. Place it under the confirmation.
+            </Text>
+            <InlineStack>
+              <Button url={`https://admin.shopify.com/store/${storeHandle}/settings/checkout/editor?page=thank-you`} target="_blank">Open checkout editor</Button>
+            </InlineStack>
               <List>
                 <List.Item>
                   The order is already complete on the Thank you page, so the offer can't be added to it. “Buy now” opens a new
@@ -211,10 +188,9 @@ export default function ThankYouIndex() {
                 <List.Item>Only live offers are used. When several match an order, the highest priority wins.</List.Item>
                 <List.Item>Prices are read live from your store, so a price change shows up right away.</List.Item>
               </List>
-            </BlockStack>
-          </Card>
-        </Layout.Section>
-      </Layout>
+          </BlockStack>
+        </SetupTip>
+      </BlockStack>
     </Page>
   );
 }
