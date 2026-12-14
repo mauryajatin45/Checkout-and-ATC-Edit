@@ -16,6 +16,7 @@ import {
   InlineStack,
   Layout,
   Page,
+  Tabs,
   Text,
   TextField,
 } from "@shopify/polaris";
@@ -38,6 +39,8 @@ import { parseJsonArray } from "../lib/postPurchase.shared";
 import type { ExperimentInput, VariantInput } from "../lib/experiments.shared";
 import { contributionReport } from "../lib/contribution.server";
 import { ContributionReport } from "../components/ContributionReport";
+import { VerdictBody } from "../components/VerdictCard";
+import { testVerdict } from "../lib/testVerdict";
 
 export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
@@ -139,6 +142,7 @@ export default function ExperimentPage() {
     ],
   );
 
+  const [tab, setTab] = useState(0);
   useEffect(() => {
     if (actionData?.ok) (window as any).shopify?.toast?.show?.("Saved");
   }, [actionData]);
@@ -190,75 +194,21 @@ export default function ExperimentPage() {
     money(g.aov),
   ]);
 
-  return (
-    <Page
-      backAction={{ content: "A/B Tests", onAction: () => navigate("/app/experiments") }}
-      title={data.isNew ? "New A/B test" : e!.name}
-      titleMetadata={!data.isNew ? <Badge tone={e!.status === "running" ? "success" : e!.status === "paused" ? "attention" : "info"}>{e!.status}</Badge> : undefined}
-      primaryAction={{ content: "Save", onAction: save, loading: busy }}
-      secondaryActions={statusActions}
-    >
-      <TitleBar title={data.isNew ? "New A/B test" : e!.name} />
-      <Layout>
-        <Layout.Section>
-          <BlockStack gap="400">
-            {actionData?.error && <Banner tone="critical">{actionData.error}</Banner>}
-            {actionData?.warning && <Banner tone="warning">{actionData.warning}</Banner>}
-            {type === "post_purchase" && !data.rechargeReady && (
-              <Banner tone="warning">RECHARGE_API_TOKEN isn't set on the server: accepted “3-month box” offers will wait until it is.</Banner>
-            )}
+  const contribution = (data as any).contribution;
+  const verdict = !data.isNew && contribution ? testVerdict(contribution, e!.variants) : null;
+  const TABS = [
+    { id: "results", content: "Results" },
+    { id: "money", content: "Money and funnel" },
+    { id: "orders", content: "Orders and subscriptions" },
+    { id: "setup", content: "Setup" },
+  ];
+  const current = data.isNew ? "setup" : TABS[tab].id;
+  const statusLabel: Record<string, string> = { running: "Running", paused: "Paused", ended: "Ended", draft: "Draft" };
 
-            {!data.isNew && (data as any).contribution && (
-              <ContributionReport report={(data as any).contribution} experimentId={e!.id} isPostPurchase={type === "post_purchase"} />
-            )}
-
-            {!data.isNew && (
-              <Card>
-                <BlockStack gap="300">
-                  <InlineStack align="space-between">
-                    <Text as="h2" variant="headingMd">Results</Text>
-                    <Text as="span" tone="subdued">
-                      {e!.startedAt ? `Since ${new Date(e!.startedAt).toLocaleString()}` : "Not started yet"}
-                    </Text>
-                  </InlineStack>
-                  <DataTable
-                    columnContentTypes={["text", "numeric", "numeric", "numeric", "numeric", "numeric", "numeric", "numeric", "numeric", "numeric"]}
-                    headings={["Group", "Visitors", "Orders", "Conv.", "Order rev.", "Upsell take", "Upsell rev.", "Upsell / order", "Rev. / visitor", "AOV"]}
-                    rows={rows}
-                  />
-                  {report.slice(1).map((g: any) => (
-                    <Text as="p" key={g.key} tone="subdued" variant="bodySm">
-                      {g.key} vs {report[0].key}: conversion {pval(g.pValueConversion)}, upsell take {pval(g.pValueTake)}
-                      {" "}(✓ = unlikely to be chance; needs 30+ per group to show).
-                    </Text>
-                  ))}
-                  <Text as="p" tone="subdued" variant="bodySm">
-                    Visitors: first visit to a test page (one per browser). Orders: placed with a test group on the cart, cancelled orders excluded.
-                    Upsell take: accepted / shown for offer 1 (the offer under test). Upsell rev.: every post-purchase offer. Rev. / visitor: (order revenue + upsell revenue) / visitors.
-                  </Text>
-                  {((data as any).steps || []).length > 0 && (
-                    <BlockStack gap="200">
-                      <Text as="h3" variant="headingSm">Take rate per step and path (EN + ES)</Text>
-                      <DataTable
-                        columnContentTypes={["text", "text", "text", "numeric", "numeric", "numeric", "numeric", "numeric"]}
-                        headings={["Path", "Step", "Group", "Shown", "Accepted", "Declined", "Take rate", "Revenue"]}
-                        rows={((data as any).steps as any[]).map((r) => [
-                          r.path,
-                          `${r.step} · ${r.offer}`,
-                          r.group,
-                          r.views,
-                          r.accepts,
-                          r.declines,
-                          `${r.takeRate}%`,
-                          `$${r.revenue.toFixed(2)}`,
-                        ])}
-                      />
-                    </BlockStack>
-                  )}
-                </BlockStack>
-              </Card>
-            )}
-
+  const setup = (
+    <Layout>
+      <Layout.Section>
+        <BlockStack gap="400">
             <Card>
               <BlockStack gap="300">
                 <InlineGrid columns={2} gap="300">
@@ -355,11 +305,118 @@ export default function ExperimentPage() {
                 </Button>
               </InlineStack>
             )}
-          </BlockStack>
-        </Layout.Section>
+        </BlockStack>
+      </Layout.Section>
+      <Layout.Section variant="oneThird">
+            <Card>
+              <BlockStack gap="200">
+                <Text as="h2" variant="headingSm">Checklist</Text>
+                <Text as="p" variant="bodySm">1. Theme editor → App embeds → turn on “A/B split tests”.</Text>
+                <Text as="p" variant="bodySm">2. Post-purchase: check each group's funnel (copy, price, Spanish text) in Post Purchase. Their own on/off switch doesn't matter while the test runs.</Text>
+                <Text as="p" variant="bodySm">3. Start the test, then open a test page in a private window: the cart gets <code>_zv_ab</code>.</Text>
+                <Text as="p" variant="bodySm">4. Set unit costs (A/B Tests → Costs) and the brief's sample size, then run a 1–2 day A/A test first.</Text>
+              </BlockStack>
+            </Card>
+      </Layout.Section>
+    </Layout>
+  );
 
-        <Layout.Section variant="oneThird">
+  return (
+    <Page
+      backAction={{ content: "A/B tests", onAction: () => navigate("/app/experiments") }}
+      title={data.isNew ? "New A/B test" : e!.name}
+      subtitle={!data.isNew ? [e!.code, e!.startedAt ? `started ${new Date(e!.startedAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : "not started"].filter(Boolean).join(" · ") : undefined}
+      titleMetadata={!data.isNew ? <Badge tone={e!.status === "running" ? "success" : e!.status === "paused" ? "attention" : "info"}>{statusLabel[e!.status] || e!.status}</Badge> : undefined}
+      primaryAction={current === "setup" ? { content: "Save", onAction: save, loading: busy } : undefined}
+      secondaryActions={statusActions}
+      fullWidth={current !== "setup"}
+    >
+      <TitleBar title={data.isNew ? "New A/B test" : e!.name} />
+      <BlockStack gap="400">
+        {actionData?.error && <Banner tone="critical">{actionData.error}</Banner>}
+        {actionData?.warning && <Banner tone="warning">{actionData.warning}</Banner>}
+        {type === "post_purchase" && !data.rechargeReady && (
+          <Banner tone="warning">Recharge isn't connected on the server (RECHARGE_API_TOKEN), so accepted 3-month boxes will wait until it is.</Banner>
+        )}
+        {!data.isNew && (
+          <Card padding="0">
+            <Tabs tabs={TABS} selected={tab} onSelect={setTab} fitted />
+          </Card>
+        )}
+
+        {current === "results" && (
           <BlockStack gap="400">
+            {verdict && (
+              <Card>
+                <BlockStack gap="300">
+                  <InlineStack align="space-between" blockAlign="center">
+                    <Text as="h2" variant="headingMd">Where it stands</Text>
+                    <Text as="span" variant="bodySm" tone="subdued">{`${verdict.orders.toLocaleString()} orders in the test`}</Text>
+                  </InlineStack>
+                  <VerdictBody v={verdict} />
+                </BlockStack>
+              </Card>
+            )}
+            {contribution && <ContributionReport report={contribution} experimentId={e!.id} isPostPurchase={type === "post_purchase"} view="summary" />}
+          </BlockStack>
+        )}
+
+        {current === "money" && (
+          <BlockStack gap="400">
+            {contribution && <ContributionReport report={contribution} experimentId={e!.id} isPostPurchase={type === "post_purchase"} view="money" />}
+            {(
+              <Card>
+                <BlockStack gap="300">
+                  <InlineStack align="space-between">
+                    <Text as="h2" variant="headingMd">Visitors, orders and upsells</Text>
+                    <Text as="span" tone="subdued">
+                      {e!.startedAt ? `Since ${new Date(e!.startedAt).toLocaleString()}` : "Not started yet"}
+                    </Text>
+                  </InlineStack>
+                  <DataTable
+                    columnContentTypes={["text", "numeric", "numeric", "numeric", "numeric", "numeric", "numeric", "numeric", "numeric", "numeric"]}
+                    headings={["Group", "Visitors", "Orders", "Conv.", "Order rev.", "Upsell take", "Upsell rev.", "Upsell / order", "Rev. / visitor", "AOV"]}
+                    rows={rows}
+                  />
+                  {report.slice(1).map((g: any) => (
+                    <Text as="p" key={g.key} tone="subdued" variant="bodySm">
+                      {g.key} vs {report[0].key}: conversion {pval(g.pValueConversion)}, upsell take {pval(g.pValueTake)}
+                      {" "}(✓ = unlikely to be chance; needs 30+ per group to show).
+                    </Text>
+                  ))}
+                  <Text as="p" tone="subdued" variant="bodySm">
+                    Visitors: first visit to a test page (one per browser). Orders: placed with a test group on the cart, cancelled orders excluded.
+                    Upsell take: accepted / shown for offer 1 (the offer under test). Upsell rev.: every post-purchase offer. Rev. / visitor: (order revenue + upsell revenue) / visitors.
+                  </Text>
+                  {((data as any).steps || []).length > 0 && (
+                    <BlockStack gap="200">
+                      <Text as="h3" variant="headingSm">Take rate per step and path (EN + ES)</Text>
+                      <DataTable
+                        columnContentTypes={["text", "text", "text", "numeric", "numeric", "numeric", "numeric", "numeric"]}
+                        headings={["Path", "Step", "Group", "Shown", "Accepted", "Declined", "Take rate", "Revenue"]}
+                        rows={((data as any).steps as any[]).map((r) => [
+                          r.path,
+                          `${r.step} · ${r.offer}`,
+                          r.group,
+                          r.views,
+                          r.accepts,
+                          r.declines,
+                          `${r.takeRate}%`,
+                          `$${r.revenue.toFixed(2)}`,
+                        ])}
+                      />
+                    </BlockStack>
+                  )}
+                </BlockStack>
+              </Card>
+            )}
+
+          </BlockStack>
+        )}
+
+        {current === "orders" && (
+          <BlockStack gap="400">
+            {contribution && <ContributionReport report={contribution} experimentId={e!.id} isPostPurchase={type === "post_purchase"} view="orders" />}
             {data.switches && (
               <Card>
                 <BlockStack gap="200">
@@ -413,18 +470,11 @@ export default function ExperimentPage() {
                 </BlockStack>
               </Card>
             )}
-            <Card>
-              <BlockStack gap="200">
-                <Text as="h2" variant="headingSm">Checklist</Text>
-                <Text as="p" variant="bodySm">1. Theme editor → App embeds → turn on “A/B split tests”.</Text>
-                <Text as="p" variant="bodySm">2. Post-purchase: check each group's funnel (copy, price, Spanish text) in Post Purchase. Their own on/off switch doesn't matter while the test runs.</Text>
-                <Text as="p" variant="bodySm">3. Start the test, then open a test page in a private window: the cart gets <code>_zv_ab</code>.</Text>
-                <Text as="p" variant="bodySm">4. Set unit costs (A/B Tests → Costs) and the brief's sample size, then run a 1–2 day A/A test first.</Text>
-              </BlockStack>
-            </Card>
           </BlockStack>
-        </Layout.Section>
-      </Layout>
+        )}
+
+        {current === "setup" && setup}
+      </BlockStack>
     </Page>
   );
 }

@@ -7,11 +7,11 @@ import prisma from "../db.server";
 import { ensureStore, funnelStats } from "../models/postPurchase.server";
 import { contributionReport } from "../lib/contribution.server";
 import { rechargeConfigured } from "../lib/recharge.server";
+import { testVerdict } from "../lib/testVerdict";
 import { HomeView, type Attention, type Feature, type HomeData, type TestSummary } from "../components/HomeView";
 
 const DAY = 86400000;
 const money = (n: number) => `$${(Math.round((n || 0) * 100) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const signed = (n: number) => `${n >= 0 ? "+" : "−"}${money(Math.abs(n))}`;
 const since = (d: Date) => {
   const h = Math.floor((Date.now() - d.getTime()) / 3600000);
   return h < 48 ? `${h}h` : `${Math.floor(h / 24)} days`;
@@ -56,40 +56,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     if (!r) continue;
     if (e.variants.some((v) => /3-month|three/i.test(v.name)) && !rechargeConfigured())
       attention.push({ tone: "critical", title: "Recharge isn't connected", detail: "Accepted 3-month boxes will wait until RECHARGE_API_TOKEN is set on the server.", url: `/app/experiments/${e.id}`, action: "Open test" });
-    const name = (k: string) => e.variants.find((v) => v.key === k)?.name || `Group ${k}`;
-    const pnl = (k: string) => (r.pnl || []).find((p: any) => p.arm === k) || {};
-    const base = pnl(r.control).contributionPerBuyer || 0;
-    const groups = r.arms.map((a: string) => {
-      const per = pnl(a).contributionPerBuyer || 0;
-      const diff = per - base;
-      return {
-        label: name(a),
-        perOrder: money(per),
-        vsControl: a === r.control ? null : `${signed(diff)} per order vs current`,
-        tone: a === r.control ? undefined : diff > 0.005 ? ("success" as const) : diff < -0.005 ? ("critical" as const) : undefined,
-      };
-    });
-    const challengers = r.arms.filter((a: string) => a !== r.control).map((a: string) => ({ a, diff: (pnl(a).contributionPerBuyer || 0) - base }));
-    const best = challengers.sort((x: any, y: any) => y.diff - x.diff)[0];
-    const pick = r.decision?.pick;
-    const verdict = pick
-      ? `Result: ship ${name(pick)}. ${r.decision.pickWhy || ""}`.trim()
-      : best
-        ? `${best.diff >= 0 ? "Leading" : "Closest"}: ${name(best.a)} at ${signed(best.diff)} profit per order vs the current flow. Too early to call — keep it running.`
-        : "Collecting data.";
-    const breaches = (r.guardrails || []).filter((g: any) => g.breach);
-    tests.push({
-      id: e.id,
-      name: e.name,
-      code: e.code || e.key,
-      live: e.startedAt ? since(e.startedAt) : "—",
-      orders: (r.pnl || []).reduce((x: number, p: any) => x + (p.buyers || 0), 0),
-      samplePct: r.sample?.reachedPct ?? null,
-      verdict,
-      verdictTone: pick ? "success" : best && best.diff >= 0 ? "info" : "attention",
-      groups,
-      health: breaches.length ? breaches.map((g: any) => `${g.name.replace(/^([A-Z]): /, (_: string, k: string) => `${name(k)}: `)} (${g.value})`).join(" · ") : null,
-    });
+    tests.push({ id: e.id, name: e.name, code: e.code || e.key, live: e.startedAt ? since(e.startedAt) : "—", verdict: testVerdict(r, e.variants) });
   }
 
   const live = (list: { enabled: boolean }[], unit: string): Pick<Feature, "status" | "detail"> => {

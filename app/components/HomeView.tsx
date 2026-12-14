@@ -1,18 +1,9 @@
-import { Badge, Banner, BlockStack, Box, Button, Card, Divider, InlineGrid, InlineStack, Layout, Page, ProgressBar, Text } from "@shopify/polaris";
+import { Badge, Banner, BlockStack, Box, Button, Card, Divider, InlineGrid, InlineStack, Layout, Page, Text } from "@shopify/polaris";
+import type { Verdict } from "../lib/testVerdict";
+import { VerdictBody } from "./VerdictCard";
 
 export type Attention = { tone: "critical" | "warning"; title: string; detail: string; url: string; action: string };
-export type TestSummary = {
-  id: string;
-  name: string;
-  code: string;
-  live: string;
-  orders: number;
-  samplePct: number | null;
-  verdict: string;
-  verdictTone: "success" | "attention" | "info";
-  groups: Array<{ label: string; perOrder: string; vsControl: string | null; tone?: "success" | "critical" }>;
-  health: string | null;
-};
+export type TestSummary = { id: string; name: string; code: string; live: string; verdict: Verdict };
 export type Feature = { name: string; what: string; status: "Live" | "Off" | "Partly live"; detail: string; url: string };
 export type HomeData = {
   attention: Attention[];
@@ -89,36 +80,11 @@ export function HomeView({ data, go }: { data: HomeData; go: (url: string) => vo
                   <InlineStack align="space-between" blockAlign="start" gap="200">
                     <BlockStack gap="050">
                       <Text as="h3" variant="headingSm">{t.name}</Text>
-                      <Text as="p" variant="bodySm" tone="subdued">{`${t.code} · live ${t.live} · ${t.orders.toLocaleString()} orders`}</Text>
+                      <Text as="p" variant="bodySm" tone="subdued">{`${t.code} · live ${t.live} · ${t.verdict.orders.toLocaleString()} orders`}</Text>
                     </BlockStack>
                     <Button onClick={() => go(`/app/experiments/${t.id}`)}>Open results</Button>
                   </InlineStack>
-                  <Box background={t.verdictTone === "success" ? "bg-surface-success" : t.verdictTone === "attention" ? "bg-surface-warning" : "bg-surface-secondary"} padding="300" borderRadius="200">
-                    <Text as="p" fontWeight="semibold">{t.verdict}</Text>
-                  </Box>
-                  <InlineGrid columns={{ xs: 1, sm: t.groups.length }} gap="300">
-                    {t.groups.map((g) => (
-                      <Box key={g.label} borderColor="border" borderWidth="025" borderRadius="200" padding="300">
-                        <BlockStack gap="050">
-                          <Text as="p" variant="bodySm" tone="subdued">{g.label}</Text>
-                          <Text as="p" variant="headingLg">{g.perOrder}</Text>
-                          <Text as="p" variant="bodySm" tone={g.tone === "success" ? "success" : g.tone === "critical" ? "critical" : "subdued"}>
-                            {g.vsControl ?? "profit per order (baseline)"}
-                          </Text>
-                        </BlockStack>
-                      </Box>
-                    ))}
-                  </InlineGrid>
-                  {t.samplePct !== null && (
-                    <BlockStack gap="100">
-                      <InlineStack align="space-between">
-                        <Text as="p" variant="bodySm" tone="subdued">Progress to a reliable answer</Text>
-                        <Text as="p" variant="bodySm" tone="subdued">{`${t.samplePct}%`}</Text>
-                      </InlineStack>
-                      <ProgressBar progress={t.samplePct} size="small" />
-                    </BlockStack>
-                  )}
-                  {t.health && <Text as="p" variant="bodySm" tone="caution">{`⚠ ${t.health}`}</Text>}
+                  <VerdictBody v={t.verdict} />
                 </BlockStack>
               ))}
             </BlockStack>
