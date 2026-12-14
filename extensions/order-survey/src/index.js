@@ -115,7 +115,12 @@ class Survey {
     const order = this.order();
     let data = null;
     try {
-      const r = await this.post({ action: "get", orderId: order.id });
+      // checkoutToken: links answers already given on the post-purchase page to this order (then shown as answered).
+      let checkoutToken = "";
+      try {
+        checkoutToken = String(val(this.api.checkoutToken) || "");
+      } catch (e) {}
+      const r = await this.post({ action: "get", orderId: order.id, checkoutToken });
       data = r.data;
     } catch (e) {}
     this.survey = data && data.survey;

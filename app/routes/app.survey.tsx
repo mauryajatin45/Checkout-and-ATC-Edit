@@ -264,7 +264,7 @@ export default function SurveyPage() {
                 {JSON.stringify(s.questions) !== JSON.stringify(DEFAULT_QUESTIONS) && (
                   <InlineStack>
                     <Button variant="plain" onClick={() => setS({ ...s, questions: JSON.parse(JSON.stringify(DEFAULT_QUESTIONS)) })}>
-                      Replace with the 6 approved questions (then Save)
+                      Replace with the 5 approved questions (then Save)
                     </Button>
                   </InlineStack>
                 )}

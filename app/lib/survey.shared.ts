@@ -45,80 +45,37 @@ export const DEFAULT_COPY: Record<"en" | "es", SurveyCopy> = {
   },
 };
 
-/** The 6 questions Zee approved (Dec 2026). */
+/** Default questions: the 5 open questions Shan approved (Dec 14, 2026). Customers answer in their own words. */
 export const DEFAULT_QUESTIONS: SurveyQuestion[] = [
   {
-    id: "source",
-    type: "single",
+    id: "start",
+    type: "text",
     required: true,
-    label: { en: "How did you first hear about Zoyava?", es: "¿Cómo conociste Zoyava?" },
-    options: [
-      { en: "Facebook / Instagram", es: "Facebook / Instagram" },
-      { en: "TikTok", es: "TikTok" },
-      { en: "YouTube", es: "YouTube" },
-      { en: "Google search", es: "Búsqueda en Google" },
-      { en: "A friend or family member", es: "Un amigo o familiar" },
-    ],
-    allowOther: true,
+    label: { en: "What was going on with your kid, or in your life, that made you start looking for something like Zoyava?", es: "¿Qué estaba pasando con tu hijo, o en tu vida, que te hizo empezar a buscar algo como Zoyava?" },
   },
   {
-    id: "main_reason",
-    type: "single",
-    required: true,
-    label: { en: "What's the main reason you're giving Zoyava to your family?", es: "¿Cuál es la razón principal por la que le das Zoyava a tu familia?" },
-    options: [
-      { en: "Worried about toxins / heavy metals", es: "Preocupación por toxinas / metales pesados" },
-      { en: "Focus or mood", es: "Concentración o ánimo" },
-      { en: "Sleep", es: "Sueño" },
-      { en: "Digestion / gut health", es: "Digestión / salud intestinal" },
-      { en: "Immune support", es: "Defensas" },
-      { en: "General wellness", es: "Bienestar general" },
-    ],
-    allowOther: true,
-  },
-  {
-    id: "buy_today",
-    type: "single",
-    required: true,
-    label: { en: "What made you buy today?", es: "¿Qué te hizo comprar hoy?" },
-    options: [
-      { en: "The holiday sale / discount", es: "La oferta de fiestas / el descuento" },
-      { en: "Reviews from other parents", es: "Reseñas de otros padres" },
-      { en: "The 60-day money-back guarantee", es: "La garantía de devolución de 60 días" },
-      { en: "A recommendation (doctor, friend, creator)", es: "Una recomendación (médico, amigo, creador)" },
-      { en: "I was finally ready to try it", es: "Por fin me decidí a probarlo" },
-    ],
-    allowOther: true,
-  },
-  {
-    id: "kids_ages",
-    type: "multi",
+    id: "worried",
+    type: "text",
     required: false,
-    label: { en: "How old are the kids taking it?", es: "¿Qué edad tienen los niños que lo toman?" },
-    options: [
-      { en: "3–5", es: "3–5" },
-      { en: "6–8", es: "6–8" },
-      { en: "9–12", es: "9–12" },
-      { en: "13+", es: "13+" },
-    ],
-  },
-  {
-    id: "consider_time",
-    type: "single",
-    required: false,
-    label: { en: "How long did you think about it before buying?", es: "¿Cuánto tiempo lo pensaste antes de comprar?" },
-    options: [
-      { en: "Bought the same day I found it", es: "Lo compré el mismo día que lo encontré" },
-      { en: "A few days", es: "Unos días" },
-      { en: "1–2 weeks", es: "1–2 semanas" },
-      { en: "A month or more", es: "Un mes o más" },
-    ],
+    label: { en: "What were you most worried about before you bought?", es: "¿Qué era lo que más te preocupaba antes de comprar?" },
   },
   {
     id: "almost_stopped",
     type: "text",
     required: false,
-    label: { en: "Did anything almost stop you from buying?", es: "¿Algo casi te impidió comprar?" },
+    label: { en: "What almost stopped you from buying?", es: "¿Qué casi te impidió comprar?" },
+  },
+  {
+    id: "tried_before",
+    type: "text",
+    required: false,
+    label: { en: "What did you try before Zoyava, and why didn’t it work for you?", es: "¿Qué probaste antes de Zoyava y por qué no te funcionó?" },
+  },
+  {
+    id: "tell_friend",
+    type: "text",
+    required: false,
+    label: { en: "If a friend asked you what Zoyava is, what would you tell her?", es: "Si una amiga te preguntara qué es Zoyava, ¿qué le dirías?" },
   },
 ];
 
