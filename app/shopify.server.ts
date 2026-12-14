@@ -14,7 +14,8 @@ const shopify = shopifyApp({
   scopes: process.env.SCOPES?.split(","),
   appUrl: process.env.SHOPIFY_APP_URL || (process.env.COOLIFY_URL ? process.env.COOLIFY_URL.split(',')[0] : ""),
   authPathPrefix: "/auth",
-  sessionStorage: new PrismaSessionStorage(prisma),
+  // The cast only bridges duplicate @shopify/shopify-api type versions between packages; runtime is unaffected.
+  sessionStorage: new PrismaSessionStorage(prisma) as any,
   distribution: AppDistribution.AppStore,
   useOnlineTokens: false,
   future: {

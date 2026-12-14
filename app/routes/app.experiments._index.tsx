@@ -1,8 +1,7 @@
-import { useEffect } from "react";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "@remix-run/node";
 import { json, redirect } from "@remix-run/node";
 import { useActionData, useLoaderData, useNavigate, useNavigation, useSubmit } from "@remix-run/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Badge, Banner, BlockStack, Button, Card, EmptyState, IndexTable, InlineStack, List, Page, Tabs, Text } from "@shopify/polaris";
 import { SetupTip } from "../components/SetupTip";
 import { TitleBar } from "@shopify/app-bridge-react";

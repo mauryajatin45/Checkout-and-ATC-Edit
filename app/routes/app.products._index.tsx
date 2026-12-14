@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { LoaderFunctionArgs, ActionFunctionArgs } from "@remix-run/node";
 import { json } from "@remix-run/node";
 import { useLoaderData, useNavigate, useSubmit, useNavigation } from "@remix-run/react";
@@ -12,6 +12,7 @@ import {
   IndexFilters,
   useSetIndexFiltersMode,
   ChoiceList,
+  type IndexFiltersProps,
   Badge
 } from "@shopify/polaris";
 import { TitleBar } from "@shopify/app-bridge-react";
@@ -77,7 +78,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
-  const { admin } = await authenticate.admin(request);
+  await authenticate.admin(request);
   const formData = await request.formData();
   
   const actionType = formData.get("actionType");
@@ -190,7 +191,7 @@ export default function ProductsIndex() {
     clearSelection();
   };
 
-  const sortOptions = [
+  const sortOptions: IndexFiltersProps["sortOptions"] = [
     { label: "Product title A-Z", value: "title asc", directionLabel: "A-Z" },
     { label: "Product title Z-A", value: "title desc", directionLabel: "Z-A" },
     { label: "Sticky ATC Enabled", value: "sticky_atc desc", directionLabel: "Highest to lowest" },

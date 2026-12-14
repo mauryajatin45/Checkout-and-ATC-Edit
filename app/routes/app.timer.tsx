@@ -11,11 +11,9 @@ import {
   TextField,
   Checkbox,
   Select,
-  Button,
   InlineStack,
   ColorPicker,
   Badge,
-  Banner,
   hsbToHex,
 } from "@shopify/polaris";
 import { TitleBar } from "@shopify/app-bridge-react";
