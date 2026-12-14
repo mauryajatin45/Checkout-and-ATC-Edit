@@ -421,17 +421,18 @@ export default function UpsellCampaignForm() {
 
   return (
     <Page
-      title={isNew ? "Create Checkout Upsell Campaign" : `Edit Campaign: ${name || "Untitled"}`}
+      title={isNew ? "New checkout upsell" : name || "Untitled campaign"}
+      titleMetadata={!isNew ? <Badge tone={enabled ? "success" : undefined}>{enabled ? "Live" : "Paused"}</Badge> : undefined}
       backAction={{ content: "Campaigns", onAction: () => navigate("/app/upsells") }}
       primaryAction={{
-        content: isSubmitting ? "Saving..." : "Save Campaign",
+        content: "Save",
         onAction: handleSave,
         loading: isSubmitting,
       }}
     >
-      <TitleBar title={isNew ? "New Upsell Campaign" : "Edit Campaign"}>
+      <TitleBar title={isNew ? "New checkout upsell" : name || "Checkout upsell"}>
         <button variant="primary" onClick={handleSave}>
-          Save Campaign
+          Save
         </button>
       </TitleBar>
       <BlockStack gap="500">
@@ -445,14 +446,14 @@ export default function UpsellCampaignForm() {
           {/* Main Configuration (Left Column) */}
           <Layout.Section>
             <BlockStack gap="400">
-              {/* Campaign Details Card */}
+              {/* Campaign Card */}
               <Card>
                 <BlockStack gap="400">
                   <Text variant="headingMd" as="h2">
-                    Campaign Details
+                    Campaign
                   </Text>
                   <TextField
-                    label="Campaign Name"
+                    label="Campaign name"
                     value={name}
                     onChange={setName}
                     placeholder="e.g. Shipping Protection Upsell"
@@ -467,7 +468,7 @@ export default function UpsellCampaignForm() {
                   />
                   <Divider />
                   <TextField
-                    label="Source Page Path or URL Match"
+                    label="Shows for visitors from (page path)"
                     value={sourcePage}
                     onChange={setSourcePage}
                     placeholder="/pages/special-offer or /products/sample or *"
@@ -481,7 +482,7 @@ export default function UpsellCampaignForm() {
                     }
                   />
                   <TextField
-                    label="Section Headline (Optional)"
+                    label="Headline (optional)"
                     value={headline}
                     onChange={setHeadline}
                     placeholder="Complete your order: add-ons at up to 75% off, today only."
@@ -495,7 +496,7 @@ export default function UpsellCampaignForm() {
               <Card>
                 <BlockStack gap="400">
                   <Text variant="headingMd" as="h2">
-                    Button Appearance & Colors
+                    Button colours
                   </Text>
                   <Text variant="bodySm" tone="subdued" as="p">
                     Customize the &quot;Add to cart&quot; button background and text color to match your store branding.
@@ -505,7 +506,7 @@ export default function UpsellCampaignForm() {
                     <Layout.Section variant="oneHalf">
                       <BlockStack gap="200">
                         <TextField
-                          label="Button Background Color"
+                          label="Button background"
                           value={buttonColor}
                           onChange={setButtonColor}
                           placeholder="#0066cc"
@@ -560,7 +561,7 @@ export default function UpsellCampaignForm() {
                     <Layout.Section variant="oneHalf">
                       <BlockStack gap="200">
                         <TextField
-                          label="Button Text Color"
+                          label="Button text"
                           value={buttonTextColor}
                           onChange={setButtonTextColor}
                           placeholder="#ffffff"
@@ -837,12 +838,13 @@ export default function UpsellCampaignForm() {
 
           {/* Live Checkout Preview (Right Column) */}
           <Layout.Section variant="oneThird">
+            <div style={{ position: "sticky", top: 16 }}>
             <BlockStack gap="400">
               <Card>
                 <BlockStack gap="300">
                   <InlineStack align="space-between" blockAlign="center">
                     <Text variant="headingSm" as="h3">
-                      Live Checkout Preview
+                      Live checkout preview
                     </Text>
                     <Badge tone="info">Above Contact</Badge>
                   </InlineStack>
@@ -1213,6 +1215,7 @@ export default function UpsellCampaignForm() {
                 </BlockStack>
               </Card>
             </BlockStack>
+            </div>
           </Layout.Section>
         </Layout>
       </BlockStack>

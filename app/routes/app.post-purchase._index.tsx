@@ -290,7 +290,7 @@ export default function PostPurchaseIndex() {
                     { title: "Shows on orders with" },
                     { title: "Views", alignment: "end" },
                     { title: "Accepted", alignment: "end" },
-                    { title: "Conv.", alignment: "end" },
+                    { title: "Rate", alignment: "end" },
                     { title: "Revenue", alignment: "end" },
                     { title: "", alignment: "end" },
                   ]}

@@ -240,7 +240,7 @@ export default function ThankYouEditor() {
 
   return (
     <Page
-      backAction={{ content: "Thank You Page", onAction: () => navigate("/app/thank-you") }}
+      backAction={{ content: "Thank-you page offers", onAction: () => navigate("/app/thank-you") }}
       title={isNew ? "New thank-you offer" : name}
       titleMetadata={<Badge tone={enabled ? "success" : undefined}>{enabled ? "Live" : "Paused"}</Badge>}
       primaryAction={{ content: "Save", onAction: () => save(), loading: saving }}

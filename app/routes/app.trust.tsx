@@ -83,12 +83,12 @@ export default function TrustBlockPage() {
 
   return (
     <Page
-      title="Trust Badges"
+      title="Trust badges"
       titleMetadata={<Badge tone={enabled && data.saved ? "success" : undefined}>{enabled && data.saved ? "Live" : "Off"}</Badge>}
       subtitle="Short reassurance lines in checkout: reviews, testing, cancel anytime."
       primaryAction={{ content: "Save", onAction: save, loading: saving }}
     >
-      <TitleBar title="Trust Badges" />
+      <TitleBar title="Trust badges" />
       <Layout>
         <Layout.Section>
           <BlockStack gap="400">
@@ -142,6 +142,7 @@ export default function TrustBlockPage() {
           </BlockStack>
         </Layout.Section>
         <Layout.Section variant="oneThird">
+          <div style={{ position: "sticky", top: 16 }}>
           <Card>
             <BlockStack gap="300">
               <Text as="h2" variant="headingSm">Preview</Text>
@@ -161,6 +162,7 @@ export default function TrustBlockPage() {
               </Box>
             </BlockStack>
           </Card>
+          </div>
         </Layout.Section>
       </Layout>
     </Page>

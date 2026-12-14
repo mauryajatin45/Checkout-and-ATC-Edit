@@ -356,7 +356,7 @@ export default function PostPurchaseEditor() {
 
   return (
     <Page
-      backAction={{ content: "Post Purchase", onAction: () => navigate("/app/post-purchase") }}
+      backAction={{ content: "Post-purchase offers", onAction: () => navigate("/app/post-purchase") }}
       title={isNew ? "New post-purchase funnel" : name}
       titleMetadata={<Badge tone={enabled ? "success" : undefined}>{enabled ? "Live" : "Paused"}</Badge>}
       primaryAction={{ content: "Save", onAction: () => save(), loading: saving }}

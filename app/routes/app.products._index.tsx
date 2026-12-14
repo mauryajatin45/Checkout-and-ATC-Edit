@@ -11,7 +11,8 @@ import {
   Text,
   IndexFilters,
   useSetIndexFiltersMode,
-  ChoiceList
+  ChoiceList,
+  Badge
 } from "@shopify/polaris";
 import { TitleBar } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
@@ -208,8 +209,8 @@ export default function ProductsIndex() {
           title="Sticky ATC"
           titleHidden
           choices={[
-            { label: "Enabled", value: "enabled" },
-            { label: "Disabled", value: "disabled" },
+            { label: "On", value: "enabled" },
+            { label: "Off", value: "disabled" },
           ]}
           selected={stickyAtcFilter || []}
           onChange={handleStickyAtcFilterChange}
@@ -226,8 +227,8 @@ export default function ProductsIndex() {
           title="Checkout Widget"
           titleHidden
           choices={[
-            { label: "Enabled", value: "enabled" },
-            { label: "Disabled", value: "disabled" },
+            { label: "On", value: "enabled" },
+            { label: "Off", value: "disabled" },
           ]}
           selected={checkoutWidgetFilter || []}
           onChange={handleCheckoutWidgetFilterChange}
@@ -258,28 +259,28 @@ export default function ProductsIndex() {
 
   const promotedBulkActions = [
     {
-      content: 'Enable Checkout Reviews',
+      content: 'Turn on checkout reviews',
       onAction: () => {
         submit({ actionType: 'enable_checkout_reviews', productIds: JSON.stringify(selectedResources) }, { method: 'post' });
         clearSelection();
       },
     },
     {
-      content: 'Disable Checkout Reviews',
+      content: 'Turn off checkout reviews',
       onAction: () => {
         submit({ actionType: 'disable_checkout_reviews', productIds: JSON.stringify(selectedResources) }, { method: 'post' });
         clearSelection();
       },
     },
     {
-      content: 'Enable Sticky ATC',
+      content: 'Turn on sticky bar',
       onAction: () => {
         submit({ actionType: 'enable_sticky_atc', productIds: JSON.stringify(selectedResources) }, { method: 'post' });
         clearSelection();
       },
     },
     {
-      content: 'Disable Sticky ATC',
+      content: 'Turn off sticky bar',
       onAction: () => {
         submit({ actionType: 'disable_sticky_atc', productIds: JSON.stringify(selectedResources) }, { method: 'post' });
         clearSelection();
@@ -302,17 +303,17 @@ export default function ProductsIndex() {
           </Text>
         </IndexTable.Cell>
         <IndexTable.Cell>
-          {stickyAtcConfig?.enabled ? "Enabled" : "Disabled"}
+          <Badge tone={stickyAtcConfig?.enabled ? "success" : undefined}>{stickyAtcConfig?.enabled ? "On" : "Off"}</Badge>
         </IndexTable.Cell>
         <IndexTable.Cell>
-          {checkoutConfig?.enabled ? "Enabled" : "Disabled"}
+          <Badge tone={checkoutConfig?.enabled ? "success" : undefined}>{checkoutConfig?.enabled ? "On" : "Off"}</Badge>
         </IndexTable.Cell>
       </IndexTable.Row>
     )
   );
 
   return (
-    <Page fullWidth>
+    <Page fullWidth title="Products" subtitle="Turn the sticky add-to-cart bar and checkout reviews on per product. Select rows to change several at once.">
       <TitleBar title="Products" />
       <Layout>
         <Layout.Section>
@@ -361,8 +362,8 @@ export default function ProductsIndex() {
               loading={isLoading}
               headings={[
                 { title: "Product" },
-                { title: "Sticky ATC Widget" },
-                { title: "Checkout Widget" },
+                { title: "Sticky add-to-cart bar" },
+                { title: "Checkout reviews" },
               ]}
             >
               {rowMarkup}

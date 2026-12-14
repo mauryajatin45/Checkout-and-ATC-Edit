@@ -121,13 +121,13 @@ export default function SurveyPage() {
 
   return (
     <Page
-      title="Customer Survey"
+      title="Customer survey"
       titleMetadata={<Badge tone={s.enabled && data.saved ? "success" : undefined}>{s.enabled && data.saved ? "Live" : "Off"}</Badge>}
       subtitle="Why customers buy and what made them buy, asked on the Thank you and Order status pages."
       primaryAction={{ content: "Save", onAction: save, loading: saving }}
       secondaryActions={[{ content: "Export CSV", onAction: exportCsv, disabled: !r.total }]}
     >
-      <TitleBar title="Customer Survey" />
+      <TitleBar title="Customer survey" />
       <BlockStack gap="400">
         {actionData?.error && <Banner tone="critical">{actionData.error}</Banner>}
         <Tabs
