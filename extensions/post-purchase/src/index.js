@@ -145,7 +145,7 @@ const STRINGS = {
     pass: "No thanks, I'll pay full price later",
     planTitle: "Your 3-month plan includes",
     plan1: "{qty} more bags in today's box. Months 2 and 3 are covered.",
-    plan2: "Then a 3-month box: {units} bags at {unit} a bag every {days} days, first one around {date}.",
+    plan2: "Then a 3-month box: {units} bags at {unit} a bag every 3 months, first one around {date}.",
     plan3: "Change, skip or cancel anytime from your account. No contracts.",
     plan4: "60-day money-back guarantee on every bag.",
     guaranteeTitle: "Try it risk-free for 60 days",
@@ -176,7 +176,7 @@ const STRINGS = {
     surveyCodeNote: "We'll also show it on your receipt.",
     toReceipt: "Continue to my receipt",
     skipSurvey: "Skip and see my receipt",
-    renewal: "Your subscription becomes a {months}-month box: {units} bags at {unit} per bag ({boxTotal}) every {days} days, first renewal around {date}. You can change, skip or cancel anytime from your account.",
+    renewal: "Your subscription becomes a {months}-month box: {units} bags at {unit} per bag ({boxTotal}) every {months} months, first renewal around {date}. You can change, skip or cancel anytime from your account.",
   },
   es: {
     confirmed: "Tu pedido está confirmado. Una última oferta exclusiva antes de tu recibo",
@@ -254,7 +254,7 @@ const STRINGS = {
     pass: "No gracias, pagaré el precio completo después",
     planTitle: "Tu plan de 3 meses incluye",
     plan1: "{qty} bolsas más en la caja de hoy. Los meses 2 y 3 quedan cubiertos.",
-    plan2: "Luego una caja de 3 meses: {units} bolsas a {unit} por bolsa cada {days} días, la primera alrededor del {date}.",
+    plan2: "Luego una caja de 3 meses: {units} bolsas a {unit} por bolsa cada 3 meses, la primera alrededor del {date}.",
     plan3: "Cámbiala, sáltala o cancélala cuando quieras desde tu cuenta. Sin contratos.",
     plan4: "Garantía de devolución de 60 días en cada bolsa.",
     guaranteeTitle: "Pruébalo sin riesgo durante 60 días",
@@ -284,7 +284,7 @@ const STRINGS = {
     surveyCodeNote: "También lo verás en tu recibo.",
     toReceipt: "Continuar a mi recibo",
     skipSurvey: "Omitir y ver mi recibo",
-    renewal: "Tu suscripción pasa a ser una caja de {months} meses: {units} bolsas a {unit} por bolsa ({boxTotal}) cada {days} días, primera renovación alrededor del {date}. Puedes cambiarla, saltarla o cancelarla cuando quieras desde tu cuenta.",
+    renewal: "Tu suscripción pasa a ser una caja de {months} meses: {units} bolsas a {unit} por bolsa ({boxTotal}) cada {months} meses, primera renovación alrededor del {date}. Puedes cambiarla, saltarla o cancelarla cuando quieras desde tu cuenta.",
   },
 };
 

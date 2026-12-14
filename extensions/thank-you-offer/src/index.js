@@ -480,7 +480,7 @@ class ThankYouOffer {
           planTitle: "Tu plan de 3 meses incluye",
           plan: [
             `${c.quantity} bolsas más ahora. Los meses 2 y 3 quedan cubiertos.`,
-            `Luego una caja de 3 meses: ${units} bolsas a ${m(c.unitPrice)} por bolsa cada 84 días, la primera alrededor del ${when}.`,
+            `Luego una caja de 3 meses: ${units} bolsas a ${m(c.unitPrice)} por bolsa cada 3 meses, la primera alrededor del ${when}.`,
             "Cámbiala, sáltala o cancélala cuando quieras desde tu cuenta.",
             "Garantía de devolución de 60 días.",
           ],
@@ -503,7 +503,7 @@ class ThankYouOffer {
           planTitle: "Your 3-month plan includes",
           plan: [
             `${c.quantity} more bags now. Months 2 and 3 are covered.`,
-            `Then a 3-month box: ${units} bags at ${m(c.unitPrice)} a bag every 84 days, first one around ${when}.`,
+            `Then a 3-month box: ${units} bags at ${m(c.unitPrice)} a bag every 3 months, first one around ${when}.`,
             "Change, skip or cancel anytime from your account.",
             "60-day money-back guarantee.",
           ],
