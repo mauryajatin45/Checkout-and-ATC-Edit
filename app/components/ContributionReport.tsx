@@ -149,7 +149,7 @@ export function ContributionReport({ report, experimentId, isPostPurchase, view 
         {!report.costsReady && (
           <Banner tone="warning">Unit costs aren't set yet, so contribution is revenue only. Add them under Costs.</Banner>
         )}
-        {show("summary") && breaches.length > 0 && (
+        {!view && breaches.length > 0 && (
           <Banner tone="critical" title="Health check needs a look">
             {breaches.map((g: any) => g.name).join(" · ")}
           </Banner>
@@ -160,13 +160,13 @@ export function ContributionReport({ report, experimentId, isPostPurchase, view 
           <Box background="bg-surface-secondary" padding="300" borderRadius="200">
             <BlockStack gap="150">
               <InlineStack gap="200" blockAlign="center">
-                <Text as="h3" variant="headingSm">Decision · {report.decision.stage}</Text>
+                <Text as="h3" variant="headingSm">Decision rule · {report.decision.stage}</Text>
                 <Badge>{`Stage 1 = day-30 contribution · bar ${report.decision.shipBar}%`}</Badge>
               </InlineStack>
               {report.decision.arms.map((d: any) => (
                 <Text as="p" variant="bodySm" key={d.arm}>
                   <b>{d.arm}</b>: {d.status}
-                  {d.pBeat !== null ? ` · P(beats control) ${d.pBeat}%` : ""}
+                  {d.pBeat !== null ? ` · ${d.pBeat}% chance it beats the current flow` : ""}
                 </Text>
               ))}
               {report.decision.pick ? (
@@ -220,7 +220,7 @@ export function ContributionReport({ report, experimentId, isPostPurchase, view 
             <DataTable
               columnContentTypes={["text", "text", "text"]}
               headings={["Check", "Value", ""]}
-              rows={guardrails.map((g: any) => [g.name, g.value, g.breach ? <Badge tone="critical">Breach</Badge> : <Badge tone="success">OK</Badge>])}
+              rows={guardrails.map((g: any) => [g.name, g.value, g.breach ? <Badge tone="critical">Needs a look</Badge> : <Badge tone="success">OK</Badge>])}
             />
           </BlockStack>
         </Box>

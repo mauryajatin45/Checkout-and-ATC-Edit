@@ -329,7 +329,6 @@ export default function ExperimentPage() {
       titleMetadata={!data.isNew ? <Badge tone={e!.status === "running" ? "success" : e!.status === "paused" ? "attention" : "info"}>{statusLabel[e!.status] || e!.status}</Badge> : undefined}
       primaryAction={current === "setup" ? { content: "Save", onAction: save, loading: busy } : undefined}
       secondaryActions={statusActions}
-      fullWidth={current !== "setup"}
     >
       <TitleBar title={data.isNew ? "New A/B test" : e!.name} />
       <BlockStack gap="400">
