@@ -464,16 +464,16 @@ class ThankYouOffer {
     }
     const T = es
       ? {
-          badge: "OFERTA ÚNICA · SOLO PARA ESTE PEDIDO",
+          badge: "SOLO PARA TU PEDIDO",
           hook: "Que la rutina de tus hijos no se detenga en el primer mes.",
           hookSub: "Los hábitos nuevos tardan unos meses en quedarse. Si se acaba la primera bolsa, se empieza de cero.",
-          pills: ["3 meses de su gomita diaria", `Ahorra ${off}% en cada bolsa`],
+          pills: ["3 meses de su gomita diaria"],
           promise: "Llévate los meses 2 y 3 ahora, al precio más bajo que ofrecemos.",
           summary: "Tu mejora",
           line: `${c.quantity} bolsas más (meses 2 y 3)`,
           perBag: "Precio por bolsa",
           ship: "Envío",
-          shipVal: "Se calcula en el pago rápido",
+          shipVal: "Se calcula al pagar",
           due: "Total",
           button: `Sí, asegurar ${m(c.unitPrice)} por bolsa »`,
           small: "Abre un pago rápido con tus datos ya completados. Se envía aparte del pedido de hoy. El precio vence en 7 días.",
@@ -487,16 +487,16 @@ class ThankYouOffer {
           proof: "★★★★★ 4.9/5 de más de 100,000 reseñas",
         }
       : {
-          badge: "ONE-TIME OFFER · ONLY FOR THIS ORDER",
+          badge: "ONLY FOR YOUR ORDER",
           hook: "Don't let your kids' routine stop at month one.",
           hookSub: "New habits take a few months to stick. Running out after the first bag means starting over.",
-          pills: ["3 months of their daily gummy", `Save ${off}% on every bag`],
+          pills: ["3 months of their daily gummy"],
           promise: "Get months 2 and 3 now, at the lowest price we offer.",
           summary: "Your upgrade",
           line: `${c.quantity} more bags (months 2 & 3)`,
           perBag: "Price per bag",
           ship: "Shipping",
-          shipVal: "Shown in the quick checkout",
+          shipVal: "Calculated at checkout",
           due: "Total",
           button: `Yes, lock in ${m(c.unitPrice)} a bag »`,
           small: "Opens a quick checkout with your details filled in. Ships separately from today's order. This price ends in 7 days.",
@@ -533,10 +533,11 @@ class ThankYouOffer {
       this.post("/api/thank-you/three-month", { action: "click", token: c.token }, true).catch(() => {});
     });
     const body = [
-      el("s-badge", { tone: "critical" }, T.badge),
+      el("s-badge", { tone: "warning" }, T.badge),
       el("s-heading", {}, T.hook),
       el("s-text", { color: "subdued" }, T.hookSub),
       el("s-stack", { direction: "inline", gap: "small-200" }, T.pills.filter((x) => !/\b0%/.test(x)).map((x) => el("s-badge", { tone: "success" }, x))),
+      el("s-image", { src: `${this.backend}/pp/offer-${es ? "es" : "en"}.jpg`, alt: T.line, aspectRatio: "1.17", objectFit: "cover", borderRadius: "base", inlineSize: "fill" }),
       el("s-text", {}, T.promise),
       el("s-text", { type: "small", tone: "warning" }, T.proof),
       summary,
