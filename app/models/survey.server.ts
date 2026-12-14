@@ -106,6 +106,23 @@ export function surveyForEditor(s: Awaited<ReturnType<typeof getSurvey>>): Surve
 // ─── storefront (extension) ─────────────────────────────────────────────────
 
 /** What the Thank you page block draws, in the buyer's language. Choice values are their index. */
+/**
+ * Answers given on the post-purchase page are stored under "ref:<checkout token>" (the order id isn't known there).
+ * When the Thank you page asks for the real order, move them over so the block shows "answered" with the code.
+ */
+export async function linkPostPurchaseResponse(shop: string, orderId: string, checkoutToken: string | null | undefined) {
+  if (!orderId || !checkoutToken) return;
+  const ref = `ref:${String(checkoutToken).split("/").pop()}`.slice(0, 40);
+  const pending = await prisma.surveyResponse.findUnique({ where: { shop_orderId: { shop, orderId: ref } } });
+  if (!pending) return;
+  const already = await prisma.surveyResponse.findUnique({ where: { shop_orderId: { shop, orderId } } });
+  if (already) return;
+  const abRows = await prisma.experimentOrder.findMany({ where: { shop, orderId } });
+  const exps = abRows.length ? await prisma.experiment.findMany({ where: { id: { in: abRows.map((r) => r.experimentId) } }, select: { id: true, key: true } }) : [];
+  const ab = abRows.map((r) => `${exps.find((e) => e.id === r.experimentId)?.key}:${r.variant}`).join("|") || pending.ab;
+  await prisma.surveyResponse.update({ where: { id: pending.id }, data: { orderId, ab } }).catch(() => {});
+}
+
 export async function publicSurvey(shop: string, lang: string, orderId: string) {
   const s = await getSurvey(shop);
   if (!s || !s.enabled) return null;

@@ -1,6 +1,6 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "@remix-run/node";
 import { authenticatePostPurchase, json, logExtensionCall } from "../lib/postPurchaseAuth.server";
-import { SurveyError, publicSurvey, submitResponse } from "../models/survey.server";
+import { SurveyError, linkPostPurchaseResponse, publicSurvey, submitResponse } from "../models/survey.server";
 
 // Thank you / Order status page survey block. Authenticated with the checkout session token (Bearer).
 export const loader = async ({ request }: LoaderFunctionArgs) => {
@@ -31,6 +31,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       logExtensionCall(request, 200, shop, `survey submit order=${orderId} code=${result.discountCode ? "yes" : "no"}${result.duplicate ? " dup" : ""}`);
       return cors(json({ ok: true, discountCode: result.discountCode }));
     }
+    if (body.checkoutToken && !orderId.startsWith("ref:")) await linkPostPurchaseResponse(shop, orderId, String(body.checkoutToken));
     const survey = await publicSurvey(shop, lang, orderId);
     return cors(json({ survey }));
   } catch (err) {

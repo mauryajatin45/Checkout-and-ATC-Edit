@@ -45,19 +45,20 @@ export const DEFAULT_COPY: Record<"en" | "es", SurveyCopy> = {
   },
 };
 
-/** The 6 questions Zee approved (Dec 2026). */
+/** Default questions (Dec 2026): Shan asked to drop "how did you hear about us" and start with "what made you choose Zoyava". */
 export const DEFAULT_QUESTIONS: SurveyQuestion[] = [
   {
-    id: "source",
+    id: "why_zoyava",
     type: "single",
     required: true,
-    label: { en: "How did you first hear about Zoyava?", es: "¿Cómo conociste Zoyava?" },
+    label: { en: "What made you choose Zoyava?", es: "¿Qué te hizo elegir Zoyava?" },
     options: [
-      { en: "Facebook / Instagram", es: "Facebook / Instagram" },
-      { en: "TikTok", es: "TikTok" },
-      { en: "YouTube", es: "YouTube" },
-      { en: "Google search", es: "Búsqueda en Google" },
-      { en: "A friend or family member", es: "Un amigo o familiar" },
+      { en: "Natural ingredients (zeolite)", es: "Ingredientes naturales (zeolita)" },
+      { en: "Reviews from other parents", es: "Reseñas de otros padres" },
+      { en: "A recommendation (doctor, friend, creator)", es: "Una recomendación (médico, amigo, creador)" },
+      { en: "My kids like the taste", es: "A mis hijos les gusta el sabor" },
+      { en: "The price / the offer", es: "El precio / la oferta" },
+      { en: "The 60-day money-back guarantee", es: "La garantía de devolución de 60 días" },
     ],
     allowOther: true,
   },

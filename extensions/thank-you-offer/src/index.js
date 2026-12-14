@@ -448,72 +448,102 @@ class ThankYouOffer {
     return el("s-stack", { gap: "base" }, [top, actions]);
   }
 
+  /** ZOY-PP-001 3-month box for wallet buyers: hook first, price per bag at the bottom, plan terms under the button. */
   threeMonthCard() {
     const c = this.threeMonth;
     const es = this.lang() === "es";
     const m = (n) => this.money(n, "USD");
-    const kids = c.kids === 1 ? (es ? "1 niño" : "1 kid") : es ? `${c.kids} niños` : `${c.kids} kids`;
+    const off = c.regularPrice > c.unitPrice ? Math.round((1 - c.unitPrice / c.regularPrice) * 100) : 0;
+    const units = 3 * c.kids;
+    const date = new Date(Date.now() + 84 * 86400000);
+    let when;
+    try {
+      when = date.toLocaleDateString(es ? "es-US" : "en-US", { month: "long", day: "numeric", year: "numeric" });
+    } catch (e) {
+      when = date.toISOString().slice(0, 10);
+    }
     const T = es
       ? {
-          badge: "OFERTA ÚNICA",
-          head: `Asegura tu caja de 3 meses: tus próximas ${c.quantity} bolsas por ${m(c.total)}`,
-          sub: `Llévate los meses 2 y 3 ahora a ${m(c.unitPrice)} la bolsa en vez de ${m(c.regularPrice)} (${kids} × 2 bolsas). Tu suscripción pasa a ser una caja cada 3 meses, a este mismo precio por bolsa.`,
-          bullets: [`Solo ${m(c.unitPrice)} por bolsa, en cada caja de 3 meses`, "Se envía en unos días, aparte del pedido de hoy", "Cámbiala, sáltala o cancélala cuando quieras"],
-          button: `Sí, quiero ${m(c.unitPrice)}/bolsa · ${m(c.total)}`,
-          small: "Abre un pago rápido con tus datos ya completados. Este precio es solo para tu pedido y vence en 7 días. Garantía de devolución de 60 días.",
-          save: "Ahorras",
+          badge: "OFERTA ÚNICA · SOLO PARA ESTE PEDIDO",
+          hook: "Que la rutina de tus hijos no se detenga en el primer mes.",
+          hookSub: "Los hábitos nuevos tardan unos meses en quedarse. Si se acaba la primera bolsa, se empieza de cero.",
+          pills: ["3 meses de su gomita diaria", `Ahorra ${off}% en cada bolsa`],
+          promise: "Llévate los meses 2 y 3 ahora, al precio más bajo que ofrecemos.",
+          summary: "Tu mejora",
+          line: `${c.quantity} bolsas más (meses 2 y 3)`,
+          perBag: "Precio por bolsa",
+          ship: "Envío",
+          shipVal: "Se calcula en el pago rápido",
+          due: "Total",
+          button: `Sí, asegurar ${m(c.unitPrice)} por bolsa »`,
+          small: "Abre un pago rápido con tus datos ya completados. Se envía aparte del pedido de hoy. El precio vence en 7 días.",
+          planTitle: "Tu plan de 3 meses incluye",
+          plan: [
+            `${c.quantity} bolsas más ahora. Los meses 2 y 3 quedan cubiertos.`,
+            `Luego una caja de 3 meses: ${units} bolsas a ${m(c.unitPrice)} por bolsa cada 84 días, la primera alrededor del ${when}.`,
+            "Cámbiala, sáltala o cancélala cuando quieras desde tu cuenta.",
+            "Garantía de devolución de 60 días.",
+          ],
+          proof: "★★★★★ 4.9/5 de más de 100,000 reseñas",
         }
       : {
-          badge: "ONE-TIME OFFER",
-          head: `Lock in your 3-month box: your next ${c.quantity} bags for ${m(c.total)}`,
-          sub: `Get months 2 & 3 now at ${m(c.unitPrice)} a bag instead of ${m(c.regularPrice)} (${kids} × 2 bags). Your subscription then becomes a box every 3 months at this same per-bag price.`,
-          bullets: [`Only ${m(c.unitPrice)} per bag, on every 3-month box`, "Ships in a few days, separately from today's order", "Change, skip or cancel anytime"],
-          button: `Yes, lock in ${m(c.unitPrice)}/bag · ${m(c.total)}`,
-          small: "Opens a quick checkout with your details filled in. This price is only for your order and ends in 7 days. 60-day money-back guarantee.",
-          save: "You save",
+          badge: "ONE-TIME OFFER · ONLY FOR THIS ORDER",
+          hook: "Don't let your kids' routine stop at month one.",
+          hookSub: "New habits take a few months to stick. Running out after the first bag means starting over.",
+          pills: ["3 months of their daily gummy", `Save ${off}% on every bag`],
+          promise: "Get months 2 and 3 now, at the lowest price we offer.",
+          summary: "Your upgrade",
+          line: `${c.quantity} more bags (months 2 & 3)`,
+          perBag: "Price per bag",
+          ship: "Shipping",
+          shipVal: "Shown in the quick checkout",
+          due: "Total",
+          button: `Yes, lock in ${m(c.unitPrice)} a bag »`,
+          small: "Opens a quick checkout with your details filled in. Ships separately from today's order. This price ends in 7 days.",
+          planTitle: "Your 3-month plan includes",
+          plan: [
+            `${c.quantity} more bags now. Months 2 and 3 are covered.`,
+            `Then a 3-month box: ${units} bags at ${m(c.unitPrice)} a bag every 84 days, first one around ${when}.`,
+            "Change, skip or cancel anytime from your account.",
+            "60-day money-back guarantee.",
+          ],
+          proof: "★★★★★ 4.9/5 from 100,000+ reviews",
         };
-    const prices = [];
-    if (c.regularTotal > c.total + 0.009) prices.push(el("s-text", { type: "redundant", color: "subdued" }, m(c.regularTotal)));
-    prices.push(el("s-text", { type: "strong" }, m(c.total)));
-    const off = c.regularPrice > c.unitPrice ? Math.round((1 - c.unitPrice / c.regularPrice) * 100) : 0;
-    if (off >= 1) prices.push(el("s-badge", { tone: "critical" }, `${off}% OFF`));
-    // Value stack: what they pay today, what every box costs after, what they save.
-    const units = 3 * c.kids;
-    const perBag = Math.max(0, c.regularPrice - c.unitPrice);
-    const perYear = Math.round(perBag * units * (365 / 84));
-    const rowEl = (label, now, before) =>
+    const row = (label, value, strong) =>
       el("s-stack", { direction: "inline", justifyContent: "space-between", alignItems: "center", gap: "base" }, [
-        el("s-text", {}, label),
-        el("s-stack", { direction: "inline", gap: "small-200", alignItems: "center" }, [
-          before > now + 0.009 ? el("s-text", { type: "redundant", color: "subdued" }, m(before)) : null,
-          el("s-text", { type: "strong" }, m(now)),
-        ]),
+        el("s-text", strong ? { type: "strong" } : { color: "subdued" }, label),
+        typeof value === "string" ? el("s-text", strong ? { type: "strong" } : {}, value) : value,
       ]);
-    const V = es
-      ? { lock: `Asegura ${m(c.unitPrice)} por bolsa`, today: `Hoy: ${c.quantity} bolsas (meses 2 y 3)`, then: `Luego cada 3 meses: ${units} bolsas`, save: `Ahorras ${m(perBag)} en cada bolsa, unos ${m(perYear)} al año`, proof: "★★★★★ 4.9/5 de más de 100,000 reseñas" }
-      : { lock: `Lock in ${m(c.unitPrice)} a bag`, today: `Today: ${c.quantity} bags (months 2 & 3)`, then: `Then every 3 months: ${units} bags`, save: `You save ${m(perBag)} on every bag, about ${m(perYear)} a year`, proof: "★★★★★ 4.9/5 from 100,000+ reviews" };
-    const stack = el("s-box", { padding: "base", borderRadius: "base", background: "subdued" }, [
+    const perBag = el("s-stack", { direction: "inline", gap: "small-200", alignItems: "center" }, [
+      c.regularPrice > c.unitPrice + 0.009 ? el("s-text", { type: "redundant", color: "subdued" }, m(c.regularPrice)) : null,
+      el("s-text", { type: "strong" }, m(c.unitPrice)),
+    ]);
+    const summary = el("s-box", { padding: "base", border: "base", borderRadius: "base" }, [
       el("s-stack", { gap: "small-200" }, [
-        el("s-text", { type: "strong" }, V.lock),
-        rowEl(V.today, c.total, c.regularTotal),
-        rowEl(V.then, c.unitPrice * units, c.regularPrice * units),
-        perBag > 0.009 ? el("s-text", { tone: "success", type: "strong" }, V.save) : null,
+        el("s-text", { type: "strong" }, T.summary),
+        el("s-text", {}, T.line),
+        row(T.perBag, perBag),
+        row(T.ship, T.shipVal),
+        el("s-divider"),
+        row(T.due, m(c.total), true),
       ]),
     ]);
-    const body = [
-      el("s-stack", { direction: "inline", gap: "small-200", alignItems: "center" }, [el("s-badge", { tone: "critical" }, T.badge), off >= 1 ? el("s-badge", { tone: "success" }, `${off}% OFF`) : null]),
-      el("s-heading", {}, T.head),
-      el("s-text", { type: "small", tone: "warning" }, V.proof),
-      stack,
-      el("s-stack", { gap: "small-300" }, T.bullets.map((b) => el("s-text", {}, `✓ ${b}`))),
-    ];
-
     const button = el("s-button", { variant: "primary", href: this.threeMonthUrl(), inlineSize: "fill" }, T.button);
     on(button, "click", () => {
       this.post("/api/thank-you/three-month", { action: "click", token: c.token }, true).catch(() => {});
     });
-    body.push(button);
-    body.push(el("s-text", { type: "small", color: "subdued" }, T.small));
+    const body = [
+      el("s-badge", { tone: "critical" }, T.badge),
+      el("s-heading", {}, T.hook),
+      el("s-text", { color: "subdued" }, T.hookSub),
+      el("s-stack", { direction: "inline", gap: "small-200" }, T.pills.filter((x) => !/\b0%/.test(x)).map((x) => el("s-badge", { tone: "success" }, x))),
+      el("s-text", {}, T.promise),
+      el("s-text", { type: "small", tone: "warning" }, T.proof),
+      summary,
+      button,
+      el("s-text", { type: "small", color: "subdued" }, T.small),
+      el("s-stack", { gap: "small-300" }, [el("s-text", { type: "strong" }, T.planTitle), ...T.plan.map((x) => el("s-text", {}, `✓ ${x}`))]),
+    ];
     return el("s-box", { padding: "base", border: "base", borderRadius: "base", background: "base" }, [el("s-stack", { gap: "base" }, body)]);
   }
 
