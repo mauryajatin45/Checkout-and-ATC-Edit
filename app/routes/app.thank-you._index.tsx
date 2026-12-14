@@ -3,7 +3,6 @@ import { json } from "@remix-run/node";
 import { useLoaderData, useNavigate, useSubmit, useNavigation } from "@remix-run/react";
 import {
   Page,
-  Layout,
   Card,
   IndexTable,
   Text,
@@ -13,8 +12,6 @@ import {
   BlockStack,
   EmptyState,
   Box,
-  Banner,
-  InlineGrid,
   Thumbnail,
   List,
 } from "@shopify/polaris";

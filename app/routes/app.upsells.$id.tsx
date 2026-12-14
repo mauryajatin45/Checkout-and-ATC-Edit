@@ -1,4 +1,4 @@
-import { useState, useId } from "react";
+import { useState } from "react";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "@remix-run/node";
 import { json, redirect } from "@remix-run/node";
 import { useLoaderData, useNavigate, useNavigation, useSubmit } from "@remix-run/react";
@@ -18,7 +18,6 @@ import {
   Select,
   Divider,
   Box,
-  Collapsible,
   Badge,
 } from "@shopify/polaris";
 import { TitleBar } from "@shopify/app-bridge-react";
@@ -198,7 +197,7 @@ export default function UpsellCampaignForm() {
   const [enabled, setEnabled] = useState(campaign?.enabled ?? true);
   const [sourcePage, setSourcePage] = useState(campaign?.sourcePage || "");
   const [headline, setHeadline] = useState(campaign?.headline || "");
-  const [description, setDescription] = useState(campaign?.description || "");
+  const [description] = useState(campaign?.description || "");
   const [buttonColor, setButtonColor] = useState(campaign?.buttonColor || "#0066cc");
   const [buttonTextColor, setButtonTextColor] = useState(campaign?.buttonTextColor || "#ffffff");
 

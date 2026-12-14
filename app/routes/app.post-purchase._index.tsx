@@ -6,7 +6,6 @@ import { SetupTip, StatRow } from "../components/SetupTip";
 import { useState } from "react";
 import {
   Page,
-  Layout,
   Card,
   IndexTable,
   Text,
@@ -17,7 +16,6 @@ import {
   EmptyState,
   Box,
   Banner,
-  InlineGrid,
   Thumbnail,
   Tabs,
   List,

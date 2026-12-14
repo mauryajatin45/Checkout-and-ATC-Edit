@@ -28,7 +28,7 @@ const outcome = (o: Record<string, number> | null) =>
 
 export default function FunnelPerformance() {
   const { perf } = useLoaderData<typeof loader>();
-  const [params, setParams] = useSearchParams();
+  const [, setParams] = useSearchParams();
   const period = (perf?.period || "30d") as Period;
   if (!perf) return <Page title="Funnel performance"><Text as="p">No data yet.</Text></Page>;
   return (

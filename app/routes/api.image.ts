@@ -4,7 +4,6 @@ import prisma from "../db.server";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const url = new URL(request.url);
-  const shopDomain = url.searchParams.get("shop");
   const productsParam = url.searchParams.get("products");
 
   const corsHeaders = {

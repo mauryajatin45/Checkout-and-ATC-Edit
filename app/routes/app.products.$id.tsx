@@ -17,7 +17,6 @@ import {
   Thumbnail,
   LegacyStack,
 } from "@shopify/polaris";
-import { NoteIcon } from "@shopify/polaris-icons";
 import { TitleBar } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
 import { getProduct, updateStickyAtcConfig, updateCheckoutConfig, createCustomReview, deleteCustomReview, uploadImageToCloudinary } from "../models/product.server";
@@ -93,7 +92,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
 
 export default function ProductConfig() {
   const { product } = useLoaderData<typeof loader>();
-  const actionData = useActionData<typeof action>();
+  const actionData = useActionData<typeof action>() as { success: boolean; actionType?: string | null; error?: string } | undefined;
   const submit = useSubmit();
 
   // Sticky ATC State
@@ -121,7 +120,7 @@ export default function ProductConfig() {
   const [newReviewTitle, setNewReviewTitle] = useState("");
   const [newReviewBody, setNewReviewBody] = useState("");
   const [newReviewImageBase64, setNewReviewImageBase64] = useState("");
-  const [checkoutImageBase64, setCheckoutImageBase64] = useState("");
+  const [checkoutImageBase64, setCheckoutImageBase64] = useState<string | null>("");
   const [removeCheckoutImage, setRemoveCheckoutImage] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
 
