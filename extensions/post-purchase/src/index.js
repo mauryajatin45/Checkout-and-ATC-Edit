@@ -169,6 +169,10 @@ const STRINGS = {
     surveySend: "Get my code",
     surveySendNoReward: "Send my answers",
     surveyPick: "Please write a short answer.",
+    surveyShort: "Please write a little more: {have} of {min} {unit}.",
+    surveyMin: "At least {min} {unit} (2–3 sentences).",
+    unitChars: "characters",
+    unitWords: "words",
     yourAnswer: "Your answer",
     surveyOther: "Other",
     surveyOtherLabel: "Please tell us",
@@ -278,6 +282,10 @@ const STRINGS = {
     surveySend: "Obtener mi código",
     surveySendNoReward: "Enviar respuestas",
     surveyPick: "Escribe una respuesta corta.",
+    surveyShort: "Escribe un poco más: {have} de {min} {unit}.",
+    surveyMin: "Al menos {min} {unit} (2 o 3 frases).",
+    unitChars: "caracteres",
+    unitWords: "palabras",
     yourAnswer: "Tu respuesta",
     surveyOther: "Otro",
     surveyOtherLabel: "Cuéntanos",
@@ -676,7 +684,8 @@ class OfferPage {
     } else if (q.type === "rating") {
       ["1", "2", "3", "4", "5"].forEach((v) => field.push(this.c(Radio, { name: `q_${q.id}`, checked: cur === v, onChange: (on) => on && this.answer(q.id, v) }, [this.t(`${"★".repeat(Number(v))}`)])));
     } else {
-      field.push(this.c(TextField, { label: this.s("yourAnswer"), multiline: true, value: String(cur || ""), onChange: (v) => (this.answers[q.id] = v) }));
+      field.push(this.c(TextField, { label: this.s("yourAnswer"), multiline: q.minLength ? 4 : true, value: String(cur || ""), onChange: (v) => (this.answers[q.id] = v) }));
+      if (q.minLength) field.push(this.c(TextBlock, { size: "small", subdued: true }, [this.t(this.s("surveyMin").replace("{min}", String(q.minLength)).replace("{unit}", this.s(q.minUnit === "words" ? "unitWords" : "unitChars")))]));
     }
     const otherPicked = cur === "__other__" || (Array.isArray(cur) && cur.includes("__other__"));
     if (otherPicked) field.push(this.c(TextField, { label: this.s("surveyOtherLabel"), value: String(this.answers[`${q.id}__other`] || ""), onChange: (v) => (this.answers[`${q.id}__other`] = v) }));
@@ -717,6 +726,15 @@ class OfferPage {
       return this.drawSurvey();
     }
     if (skip) delete this.answers[q.id];
+    // Minimum length for written answers (skipping an optional one is still fine).
+    if (!skip && q.type === "text" && q.minLength) {
+      const t = String(v || "").trim();
+      const have = !t ? 0 : q.minUnit === "words" ? t.split(/\s+/).filter(Boolean).length : t.length;
+      if ((have > 0 || q.required) && have < q.minLength) {
+        this.surveyError = this.s("surveyShort").replace("{have}", String(have)).replace("{min}", String(q.minLength)).replace("{unit}", this.s(q.minUnit === "words" ? "unitWords" : "unitChars"));
+        return this.drawSurvey();
+      }
+    }
     this.surveyError = null;
     if (this.surveyStep < sv.questions.length - 1) {
       this.surveyStep += 1;
@@ -732,7 +750,7 @@ class OfferPage {
       else raw[k] = /^\d+$/.test(String(val)) && sv.questions.find((x) => x.id === k && x.type !== "text" && x.type !== "rating") ? Number(val) : val;
     }
     try {
-      const r = await post(this.input, "/api/survey", { action: "submit", orderId: this.surveyKey(), language: this.lang, answers: raw });
+      const r = await post(this.input, "/api/survey", { action: "submit", v: 2, orderId: this.surveyKey(), language: this.lang, answers: raw });
       const d = r.ok ? await r.json() : null;
       this.surveyCode = (d && d.discountCode) || null;
     } catch (e) {}

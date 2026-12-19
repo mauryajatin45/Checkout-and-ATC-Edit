@@ -709,6 +709,8 @@ model Survey {
   codePrefix        String   @default("THANKS")
   // Optional Google Apps Script web app URL: every response is POSTed there as JSON (one row per response)
   sheetsWebhookUrl  String?  @db.Text
+  // JSON { [questionId]: { label, type, until } }: questions asked before (reworded or removed), so old answers keep their real question
+  archive           String?  @db.Text
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 }
@@ -723,6 +725,8 @@ model SurveyResponse {
   language     String?
   // JSON { [questionId]: string | string[] }
   answers      String   @db.Text
+  // JSON [{ id, type, label }]: the questions as they were when this response was given
+  questions    String?  @db.Text
   // Test groups of the order's visitor ("pp-kids-3mo:B"), when known
   ab           String?
   discountCode String?

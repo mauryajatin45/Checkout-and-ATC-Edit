@@ -36,6 +36,9 @@ const UI = {
     other: "Other", otherLabel: "Please tell us", required: "Please pick an answer to continue.", error: "Something went wrong. Please try again.",
     sending: "Getting your code…", done: "Thanks, we already have your answers.", rating: "1 = not at all, 5 = very",
     off: (p) => `${p}% OFF`, headline: (p) => `Get ${p}% off your next order`, sub: (n) => `${n} quick taps · about 20 seconds. Your code appears right here.`,
+    subOpen: (n) => `${n} short questions · about 2 minutes. Your code appears right here.`,
+    minHint: (m, u) => `Please write at least ${m} ${u === "words" ? "words" : "characters"} (2–3 sentences).`,
+    short: (have, m, u) => `Please write a little more: ${have} of ${m} ${u === "words" ? "words" : "characters"}.`,
     step: (i, n) => `Question ${i} of ${n}`, next: "Next", back: "Back", skip: "Skip", finish: (p) => (p ? `Get my ${p}% code` : "Send my answers"),
     left: (n) => (n === 1 ? "Last one, then your code shows up" : `${n} to go, then your code shows up`),
     codeTitle: (p) => `Your ${p}% code is ready`, copy: "Copy code", copied: "Copied", shop: (p) => `Shop now with ${p}% off`,
@@ -45,6 +48,9 @@ const UI = {
     other: "Otro", otherLabel: "Cuéntanos", required: "Elige una respuesta para seguir.", error: "Algo salió mal. Inténtalo de nuevo.",
     sending: "Generando tu código…", done: "Gracias, ya tenemos tus respuestas.", rating: "1 = nada, 5 = mucho",
     off: (p) => `${p}% DESCUENTO`, headline: (p) => `Obtén ${p}% de descuento en tu próximo pedido`, sub: (n) => `${n} toques rápidos · unos 20 segundos. Tu código aparece aquí mismo.`,
+    subOpen: (n) => `${n} preguntas cortas · unos 2 minutos. Tu código aparece aquí mismo.`,
+    minHint: (m, u) => `Escribe al menos ${m} ${u === "words" ? "palabras" : "caracteres"} (2 o 3 frases).`,
+    short: (have, m, u) => `Escribe un poco más: ${have} de ${m} ${u === "words" ? "palabras" : "caracteres"}.`,
     step: (i, n) => `Pregunta ${i} de ${n}`, next: "Siguiente", back: "Atrás", skip: "Omitir", finish: (p) => (p ? `Obtener mi código de ${p}%` : "Enviar respuestas"),
     left: (n) => (n === 1 ? "Última, y aparece tu código" : `Faltan ${n} y aparece tu código`),
     codeTitle: (p) => `Tu código de ${p}% está listo`, copy: "Copiar código", copied: "Copiado", shop: (p) => `Comprar con ${p}% de descuento`,
@@ -136,6 +142,24 @@ class Survey {
     this.answers[qid] = value;
   }
 
+  /** Length of a text answer in the question's unit. */
+  length(q) {
+    const t = String(this.answers[q.id] || "").trim();
+    if (!t) return 0;
+    return q.minUnit === "words" ? t.split(/\s+/).filter(Boolean).length : t.length;
+  }
+
+  /** A text answer that was started but is under the minimum (empty optional answers can still be skipped). */
+  tooShort(q) {
+    if (!q || q.type !== "text" || !q.minLength) return false;
+    const n = this.length(q);
+    return (n > 0 || q.required) && n < q.minLength;
+  }
+
+  shortMessage(q) {
+    return this.ui("short")(this.length(q), q.minLength, q.minUnit);
+  }
+
   missing() {
     return (this.survey.questions || []).filter((q) => {
       if (!q.required) return false;
@@ -152,6 +176,12 @@ class Survey {
       this.step = Math.max(0, this.questions().indexOf(missing[0]));
       return this.draw();
     }
+    const short = this.questions().find((q) => this.tooShort(q));
+    if (short) {
+      this.error = this.shortMessage(short);
+      this.step = Math.max(0, this.questions().indexOf(short));
+      return this.draw();
+    }
     if (this.isEditor) {
       this.done = { discountCode: this.survey.discountPercent ? "THANKS-PREVIEW" : null };
       return this.draw();
@@ -161,11 +191,14 @@ class Survey {
     this.draw();
     const order = this.order();
     try {
-      const r = await this.post({ action: "submit", orderId: order.id, orderName: order.name, email: this.email(), answers: this.answers });
+      const r = await this.post({ action: "submit", v: 2, orderId: order.id, orderName: order.name, email: this.email(), answers: this.answers });
       if (!r.ok || !r.data || !r.data.ok) throw new Error((r.data && r.data.error) || "failed");
       this.done = { discountCode: r.data.discountCode || null };
     } catch (e) {
-      this.error = String((e && e.message) || "").startsWith("missing") ? this.ui("required") : this.ui("error");
+      const m = String((e && e.message) || "");
+      const q = m.startsWith("short:") ? this.questions().find((x) => `short:${x.id}` === m) : null;
+      this.error = q ? this.shortMessage(q) : m.startsWith("missing") ? this.ui("required") : this.ui("error");
+      if (q) this.step = Math.max(0, this.questions().indexOf(q));
     }
     this.sending = false;
     this.draw();
@@ -186,7 +219,12 @@ class Survey {
   question(q) {
     const label = q.label;
     if (q.type === "text") {
-      const field = el("s-text-area", { label, value: this.answers[q.id] || "", rows: 3 });
+      const field = el("s-text-area", {
+        label,
+        value: this.answers[q.id] || "",
+        rows: q.minLength ? 4 : 3,
+        details: q.minLength ? this.ui("minHint")(q.minLength, q.minUnit) : undefined,
+      });
       const save = (e) => this.set(q.id, String((e && e.currentTarget && e.currentTarget.value) || field.value || ""));
       on(field, "input", save);
       on(field, "change", save);
@@ -245,6 +283,10 @@ class Survey {
       this.error = this.ui("required");
       return this.draw();
     }
+    if (delta > 0 && this.tooShort(q)) {
+      this.error = this.shortMessage(q);
+      return this.draw();
+    }
     this.error = null;
     this.step = Math.max(0, Math.min(this.questions().length - 1, this.step + delta));
     this.draw();
@@ -299,7 +341,7 @@ class Survey {
     if (pct) {
       head.push(el("s-stack", { direction: "inline", gap: "small-200", alignItems: "center" }, [el("s-badge", { tone: "success" }, this.ui("off")(pct))]));
       head.push(el("s-heading", {}, this.ui("headline")(pct)));
-      head.push(el("s-text", { color: "subdued" }, this.ui("sub")(n)));
+      head.push(el("s-text", { color: "subdued" }, qs.some((x) => x.type === "text") ? this.ui("subOpen")(n) : this.ui("sub")(n)));
     } else {
       head.push(el("s-heading", {}, c.title));
       if (c.intro) head.push(el("s-text", { color: "subdued" }, c.intro));

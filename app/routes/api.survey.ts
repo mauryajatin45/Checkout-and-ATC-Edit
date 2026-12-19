@@ -27,6 +27,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         email: body.email ? String(body.email) : null,
         language: lang,
         answers: body.answers && typeof body.answers === "object" ? body.answers : {},
+        strict: Number(body.v) >= 2,
       });
       logExtensionCall(request, 200, shop, `survey submit order=${orderId} code=${result.discountCode ? "yes" : "no"}${result.duplicate ? " dup" : ""}`);
       return cors(json({ ok: true, discountCode: result.discountCode }));
