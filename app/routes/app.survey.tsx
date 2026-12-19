@@ -143,11 +143,21 @@ export default function SurveyPage() {
           <Layout>
             <Layout.Section>
               <BlockStack gap="400">
-                {r.summary.map((q: any) => (
-                  <Card key={q.id}>
+                {r.summary.map((q: any, i: number) => (
+                  <BlockStack key={q.id} gap="400">
+                  {q.earlier && !r.summary[i - 1]?.earlier && (
+                    <Box paddingBlockStart="400">
+                      <Text as="h2" variant="headingMd">Earlier questions</Text>
+                      <Text as="p" tone="subdued">Answers to questions that were asked before the current set, under the wording customers actually saw.</Text>
+                    </Box>
+                  )}
+                  <Card>
                     <BlockStack gap="300">
                       <InlineStack align="space-between">
-                        <Text as="h3" variant="headingSm">{q.label}</Text>
+                        <InlineStack gap="200" blockAlign="center">
+                          <Text as="h3" variant="headingSm">{q.label}</Text>
+                          {q.earlier && <Badge>Earlier question</Badge>}
+                        </InlineStack>
                         <Text as="span" tone="subdued">{q.answered} answers{q.average !== null ? ` · average ${q.average}/5` : ""}</Text>
                       </InlineStack>
                       {q.counts.map((c: any) => (
@@ -170,6 +180,7 @@ export default function SurveyPage() {
                           ))}
                     </BlockStack>
                   </Card>
+                  </BlockStack>
                 ))}
                 {!r.total && (
                   <Card>
@@ -229,6 +240,29 @@ export default function SurveyPage() {
                         </Box>
                       </InlineGrid>
                       <LocalizedFields label="Question" value={q.label} onChange={(label) => setQ(i, { label })} />
+                      {q.type === "text" && (
+                        <InlineGrid columns={3} gap="200" alignItems="end">
+                          <TextField
+                            label="Minimum answer length"
+                            type="number"
+                            min={0}
+                            value={String(q.minLength || 0)}
+                            onChange={(v) => setQ(i, { minLength: Math.max(0, Number(v) || 0) })}
+                            helpText="0 = no minimum. Only applies when they answer."
+                            autoComplete="off"
+                          />
+                          <Select
+                            label="Counted in"
+                            options={[
+                              { label: "Characters", value: "chars" },
+                              { label: "Words", value: "words" },
+                            ]}
+                            value={q.minUnit || "chars"}
+                            onChange={(v) => setQ(i, { minUnit: v as "chars" | "words" })}
+                          />
+                          <Checkbox label="Answer is an age (show age brackets)" checked={!!q.ageBuckets} onChange={(ageBuckets) => setQ(i, { ageBuckets })} />
+                        </InlineGrid>
+                      )}
                       {(q.type === "single" || q.type === "multi") && (
                         <BlockStack gap="200">
                           {(q.options || []).map((o, k) => (
@@ -250,6 +284,10 @@ export default function SurveyPage() {
                     </BlockStack>
                   </Card>
                 ))}
+                <Text as="p" variant="bodySm" tone="subdued">
+                  Changing a question's English wording or type starts it fresh: earlier answers stay under the old wording (Responses → Earlier questions), so
+                  reports and the CSV never mix two different questions. Spanish-only edits keep the answers together.
+                </Text>
                 {s.questions.length < MAX_QUESTIONS && (
                   <InlineStack>
                     <Button
@@ -264,7 +302,7 @@ export default function SurveyPage() {
                 {JSON.stringify(s.questions) !== JSON.stringify(DEFAULT_QUESTIONS) && (
                   <InlineStack>
                     <Button variant="plain" onClick={() => setS({ ...s, questions: JSON.parse(JSON.stringify(DEFAULT_QUESTIONS)) })}>
-                      Replace with the 6 approved questions (then Save)
+                      Replace with Shan's approved questions (then Save)
                     </Button>
                   </InlineStack>
                 )}
