@@ -17,6 +17,11 @@ export interface SurveyQuestion {
   /** single / multi: add an "Other" choice with a text box */
   allowOther?: boolean;
   required?: boolean;
+  /** text: a minimum answer length (when the customer answers). */
+  minLength?: number;
+  minUnit?: "chars" | "words";
+  /** text: the answer is an age (or ages); results show age brackets. */
+  ageBuckets?: boolean;
 }
 
 export interface SurveyCopy {
@@ -30,14 +35,14 @@ export interface SurveyCopy {
 
 export const DEFAULT_COPY: Record<"en" | "es", SurveyCopy> = {
   en: {
-    title: "Quick question (30 seconds)",
+    title: "A few quick questions",
     intro: "Help us make Zoyava better for families like yours.",
     submitLabel: "Send my answers",
     thanks: "Thank you! Your feedback helps us a lot.",
     incentive: "Answer and get {percent}% off your next order.",
   },
   es: {
-    title: "Una pregunta rápida (30 segundos)",
+    title: "Unas preguntas rápidas",
     intro: "Ayúdanos a mejorar Zoyava para familias como la tuya.",
     submitLabel: "Enviar mis respuestas",
     thanks: "¡Gracias! Tu opinión nos ayuda mucho.",
@@ -45,82 +50,101 @@ export const DEFAULT_COPY: Record<"en" | "es", SurveyCopy> = {
   },
 };
 
-/** The 6 questions Zee approved (Dec 2026). */
+/** Shan's post-purchase questions (Dec 19, 2026): one quick pick (who + age), then open questions in the customer's own words. */
+export const DEFAULT_MIN = 125;
 export const DEFAULT_QUESTIONS: SurveyQuestion[] = [
   {
-    id: "source",
+    id: "relationship",
     type: "single",
     required: true,
-    label: { en: "How did you first hear about Zoyava?", es: "¿Cómo conociste Zoyava?" },
+    label: { en: "Who are you to the child?", es: "¿Qué eres del niño o la niña?" },
     options: [
-      { en: "Facebook / Instagram", es: "Facebook / Instagram" },
-      { en: "TikTok", es: "TikTok" },
-      { en: "YouTube", es: "YouTube" },
-      { en: "Google search", es: "Búsqueda en Google" },
-      { en: "A friend or family member", es: "Un amigo o familiar" },
+      { en: "Mom", es: "Mamá" },
+      { en: "Dad", es: "Papá" },
+      { en: "Grandparent", es: "Abuelo/a" },
     ],
     allowOther: true,
   },
   {
-    id: "main_reason",
-    type: "single",
+    id: "child_age",
+    type: "text",
     required: true,
-    label: { en: "What's the main reason you're giving Zoyava to your family?", es: "¿Cuál es la razón principal por la que le das Zoyava a tu familia?" },
-    options: [
-      { en: "Worried about toxins / heavy metals", es: "Preocupación por toxinas / metales pesados" },
-      { en: "Focus or mood", es: "Concentración o ánimo" },
-      { en: "Sleep", es: "Sueño" },
-      { en: "Digestion / gut health", es: "Digestión / salud intestinal" },
-      { en: "Immune support", es: "Defensas" },
-      { en: "General wellness", es: "Bienestar general" },
-    ],
-    allowOther: true,
+    ageBuckets: true,
+    label: { en: "How old is your child? (If more than one, list their ages)", es: "¿Qué edad tiene tu hijo o hija? (Si son varios, escribe sus edades)" },
   },
   {
-    id: "buy_today",
-    type: "single",
+    id: "kid_in_words",
+    type: "text",
     required: true,
-    label: { en: "What made you buy today?", es: "¿Qué te hizo comprar hoy?" },
-    options: [
-      { en: "The holiday sale / discount", es: "La oferta de fiestas / el descuento" },
-      { en: "Reviews from other parents", es: "Reseñas de otros padres" },
-      { en: "The 60-day money-back guarantee", es: "La garantía de devolución de 60 días" },
-      { en: "A recommendation (doctor, friend, creator)", es: "Una recomendación (médico, amigo, creador)" },
-      { en: "I was finally ready to try it", es: "Por fin me decidí a probarlo" },
-    ],
-    allowOther: true,
+    minLength: DEFAULT_MIN,
+    minUnit: "chars",
+    label: {
+      en: "How would you describe what's going on with your kid to a close friend, in your own words?",
+      es: "¿Cómo le describirías a una amiga cercana lo que está pasando con tu hijo o hija, con tus propias palabras?",
+    },
   },
   {
-    id: "kids_ages",
-    type: "multi",
-    required: false,
-    label: { en: "How old are the kids taking it?", es: "¿Qué edad tienen los niños que lo toman?" },
-    options: [
-      { en: "3–5", es: "3–5" },
-      { en: "6–8", es: "6–8" },
-      { en: "9–12", es: "9–12" },
-      { en: "13+", es: "13+" },
-    ],
-  },
-  {
-    id: "consider_time",
-    type: "single",
-    required: false,
-    label: { en: "How long did you think about it before buying?", es: "¿Cuánto tiempo lo pensaste antes de comprar?" },
-    options: [
-      { en: "Bought the same day I found it", es: "Lo compré el mismo día que lo encontré" },
-      { en: "A few days", es: "Unos días" },
-      { en: "1–2 weeks", es: "1–2 semanas" },
-      { en: "A month or more", es: "Un mes o más" },
-    ],
-  },
-  {
-    id: "almost_stopped",
+    id: "ad_hook",
     type: "text",
     required: false,
-    label: { en: "Did anything almost stop you from buying?", es: "¿Algo casi te impidió comprar?" },
+    minLength: DEFAULT_MIN,
+    minUnit: "chars",
+    label: {
+      en: "What did you see or hear in our ad that made you stop and think, “that's my kid”?",
+      es: "¿Qué viste o escuchaste en nuestro anuncio que te hizo pensar: “ese es mi hijo”?",
+    },
+  },
+  {
+    id: "tried_before_2",
+    type: "text",
+    required: false,
+    minLength: DEFAULT_MIN,
+    minUnit: "chars",
+    label: { en: "What else have you already tried before this, and why didn't it stick?", es: "¿Qué otras cosas ya probaste antes de esto y por qué no funcionaron?" },
+  },
+  {
+    id: "almost_stopped_2",
+    type: "text",
+    required: false,
+    minLength: DEFAULT_MIN,
+    minUnit: "chars",
+    label: { en: "What almost stopped you from buying?", es: "¿Qué casi te impidió comprar?" },
+  },
+  {
+    id: "first_notice",
+    type: "text",
+    required: false,
+    minLength: DEFAULT_MIN,
+    minUnit: "chars",
+    label: { en: "What's the #1 thing you're hoping to notice first?", es: "¿Qué es lo primero que más esperas notar?" },
   },
 ];
+
+/** Questions that were asked before and are no longer (or were reworded): id → what was asked. Kept so old answers keep their real question. */
+export type QuestionArchive = Record<string, { label: string; type: QuestionType; until?: string }>;
+
+export function parseArchive(raw: string | null | undefined): QuestionArchive {
+  try {
+    const v = raw ? JSON.parse(raw) : {};
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Length of a free-text answer in the question's unit. */
+export function textLength(text: string, unit: "chars" | "words" | undefined): number {
+  const t = String(text || "").trim();
+  if (!t) return 0;
+  return unit === "words" ? t.split(/\s+/).filter(Boolean).length : t.length;
+}
+
+/** "3, 7 and 10" -> ["3–5", "6–8", "9–12"]: age brackets for reporting from a free-text age answer. */
+export function ageBuckets(text: unknown): string[] {
+  const nums = (String(text ?? "").match(/\d{1,2}/g) || []).map(Number).filter((n) => n >= 0 && n <= 25);
+  const b = (n: number) => (n <= 2 ? "Under 3" : n <= 5 ? "3–5" : n <= 8 ? "6–8" : n <= 12 ? "9–12" : n <= 17 ? "13–17" : "18+");
+  return [...new Set(nums.map(b))];
+}
 
 export const MAX_QUESTIONS = 10;
 export const OTHER = "__other__";

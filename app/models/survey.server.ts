@@ -5,9 +5,13 @@ import {
   DEFAULT_QUESTIONS,
   MAX_QUESTIONS,
   OTHER,
+  ageBuckets,
   loc,
+  parseArchive,
   parseCopy,
   parseQuestions,
+  textLength,
+  type QuestionArchive,
   type SurveyCopy,
   type SurveyQuestion,
 } from "../lib/survey.shared";
@@ -72,15 +76,52 @@ function cleanQuestions(list: SurveyQuestion[]): SurveyQuestion[] {
           : undefined,
       allowOther: (type === "single" || type === "multi") && !!q.allowOther,
       required: !!q.required,
+      ...(type === "text" && Number(q.minLength) > 0
+        ? { minLength: Math.min(2000, Math.round(Number(q.minLength))), minUnit: q.minUnit === "words" ? ("words" as const) : ("chars" as const) }
+        : {}),
+      ...(type === "text" && q.ageBuckets ? { ageBuckets: true } : {}),
     };
   });
 }
 
+const norm = (t: unknown) => String(t ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const newId = (label: string) =>
+  `${norm(label).split(" ").filter(Boolean).slice(0, 3).join("_").slice(0, 24) || "q"}_${Date.now().toString(36).slice(-5)}`;
+
+/**
+ * Answers are stored by question id. So a question whose wording or type changes gets a NEW id, and the old one goes to
+ * the archive with what it asked: earlier answers keep showing under the question people actually answered (this is what
+ * went wrong on Dec 19 when questions were rewritten in place). Removed questions are archived too.
+ */
+export function versionQuestions(previous: SurveyQuestion[], next: SurveyQuestion[], archive: QuestionArchive, now = new Date()) {
+  const prev = new Map(previous.map((q) => [q.id, q]));
+  const out = { questions: [] as SurveyQuestion[], archive: { ...archive } };
+  const used = new Set<string>();
+  for (const q of next) {
+    let id = q.id;
+    const was = prev.get(id);
+    if (was && (norm(was.label?.en) !== norm(q.label?.en) || was.type !== q.type)) {
+      out.archive[was.id] = { label: was.label.en, type: was.type, until: now.toISOString() };
+      id = newId(q.label?.en || "");
+    }
+    while (used.has(id)) id = `${id}_2`;
+    used.add(id);
+    out.questions.push({ ...q, id });
+  }
+  for (const was of previous) {
+    if (!next.some((q) => q.id === was.id) && !out.archive[was.id]) out.archive[was.id] = { label: was.label.en, type: was.type, until: now.toISOString() };
+  }
+  return out;
+}
+
 export async function saveSurvey(shop: string, d: SurveyInput) {
+  const existing = await getSurvey(shop);
+  const versioned = versionQuestions(parseQuestions(existing?.questions), cleanQuestions(d.questions), parseArchive((existing as any)?.archive));
   const data = {
     enabled: !!d.enabled,
     copy: JSON.stringify(d.copy),
-    questions: JSON.stringify(cleanQuestions(d.questions)),
+    questions: JSON.stringify(versioned.questions),
+    archive: JSON.stringify(versioned.archive),
     discountEnabled: !!d.discountEnabled,
     discountPercent: Math.min(50, Math.max(1, Number(d.discountPercent) || 5)),
     discountDays: Math.min(365, Math.max(1, Math.round(Number(d.discountDays) || 60))),
@@ -120,6 +161,8 @@ export async function publicSurvey(shop: string, lang: string, orderId: string) 
       options: (q.options || []).map((o) => loc(o, lang)),
       allowOther: !!q.allowOther,
       required: !!q.required,
+      minLength: q.type === "text" && q.minLength ? q.minLength : 0,
+      minUnit: q.minUnit === "words" ? "words" : "chars",
     })),
     answered: answered ? { discountCode: answered.discountCode } : null,
     discountPercent: s.discountEnabled ? s.discountPercent : 0,
@@ -128,13 +171,15 @@ export async function publicSurvey(shop: string, lang: string, orderId: string) 
 }
 
 /** Raw answers from the page ({ qid: index | index[] | text | rating, qid__other: text }) -> stored English text. */
-function normalizeAnswers(questions: SurveyQuestion[], raw: Record<string, unknown>) {
+function normalizeAnswers(questions: SurveyQuestion[], raw: Record<string, unknown>, strict = false) {
   const out: Record<string, string | string[] | number> = {};
   for (const q of questions) {
     const v = raw[q.id];
     const other = String(raw[`${q.id}__other`] || "").trim().slice(0, 500);
     if (q.type === "text") {
-      const t = String(v ?? "").trim().slice(0, 2000);
+      const t = String(v ?? "").trim().slice(0, 4000);
+      // Only blocks pages that know the minimum (they send v >= 2); older blocks keep working as before.
+      if (t && strict && q.minLength && textLength(t, q.minUnit) < q.minLength) throw new SurveyError(`short:${q.id}`);
       if (t) out[q.id] = t;
     } else if (q.type === "rating") {
       const n = Math.round(Number(v));
@@ -218,6 +263,8 @@ export async function submitResponse(
     email?: string | null;
     language?: string | null;
     answers: Record<string, unknown>;
+    /** The page enforces minimum lengths itself (block version 2+). */
+    strict?: boolean;
   },
 ) {
   const s = await getSurvey(shop);
@@ -227,7 +274,7 @@ export async function submitResponse(
   if (existing) return { discountCode: existing.discountCode, duplicate: true };
 
   const questions = parseQuestions(s.questions);
-  const answers = normalizeAnswers(questions, input.answers || {});
+  const answers = normalizeAnswers(questions, input.answers || {}, !!input.strict);
   if (!Object.keys(answers).length) throw new SurveyError("empty");
 
   // The order's A/B groups, when the order was in a test (same order id as the webhook recorded).
@@ -249,6 +296,8 @@ export async function submitResponse(
         email: input.email ? String(input.email).slice(0, 190) : null,
         language: input.language ? String(input.language).slice(0, 5) : null,
         answers: JSON.stringify(answers),
+        // What was asked, so this answer always shows under its real question even after the survey changes.
+        questions: JSON.stringify(questions.map((q) => ({ id: q.id, type: q.type, label: q.label.en }))),
         ab,
       },
     });
@@ -278,6 +327,7 @@ export async function submitResponse(
     for (const q of questions) {
       const v = answers[q.id];
       flat[q.label.en] = Array.isArray(v) ? v.join("; ") : v ?? "";
+      if (q.ageBuckets) flat[`${q.label.en} – age brackets`] = v === undefined ? "" : ageBuckets(v).join("; ");
     }
     sheetsStatus = await sendToSheet(s.sheetsWebhookUrl, flat);
   }
@@ -287,17 +337,46 @@ export async function submitResponse(
 
 // ─── admin: responses ───────────────────────────────────────────────────────
 
+/** Every question that has answers: today's questions first, then earlier ones (labelled with what was actually asked). */
+type Column = { id: string; type: SurveyQuestion["type"]; label: string; earlier: boolean; ageBuckets?: boolean };
+
+function columnsFor(questions: SurveyQuestion[], archive: QuestionArchive, rows: { answers: string; questions?: string | null }[]): Column[] {
+  const cols: Column[] = questions.map((q) => ({ id: q.id, type: q.type, label: q.label.en, earlier: false, ageBuckets: !!q.ageBuckets }));
+  const known = new Set(cols.map((c) => c.id));
+  const snap = new Map<string, { label: string; type: SurveyQuestion["type"] }>();
+  const seen = new Set<string>();
+  for (const r of rows) {
+    try {
+      for (const k of Object.keys(JSON.parse(r.answers) || {})) seen.add(k);
+    } catch {}
+    if (r.questions) {
+      try {
+        for (const q of JSON.parse(r.questions) as { id: string; label: string; type: SurveyQuestion["type"] }[]) if (!snap.has(q.id)) snap.set(q.id, q);
+      } catch {}
+    }
+  }
+  for (const id of seen) {
+    if (known.has(id)) continue;
+    const a = archive[id] || snap.get(id);
+    cols.push({ id, type: (a?.type as SurveyQuestion["type"]) || "text", label: a?.label || id, earlier: true });
+    known.add(id);
+  }
+  return cols;
+}
+
 export async function surveyResults(shop: string, opts: { days?: number; take?: number } = {}) {
   const s = await getSurvey(shop);
   const questions = s ? parseQuestions(s.questions) : [];
+  const archive = parseArchive((s as any)?.archive);
   const since = new Date(Date.now() - (opts.days || 3650) * 86400000);
   const [total, recent, all] = await Promise.all([
     prisma.surveyResponse.count({ where: { shop, createdAt: { gte: since } } }),
     prisma.surveyResponse.findMany({ where: { shop, createdAt: { gte: since } }, orderBy: { createdAt: "desc" }, take: opts.take || 50 }),
-    prisma.surveyResponse.findMany({ where: { shop, createdAt: { gte: since } }, select: { answers: true }, take: 20000 }),
+    prisma.surveyResponse.findMany({ where: { shop, createdAt: { gte: since } }, select: { answers: true, questions: true }, take: 20000 }),
   ]);
-  // Per question: counts per choice (choice questions), average (rating), count (text).
-  const summary = questions.map((q) => {
+  const cols = columnsFor(questions, archive, all);
+  // Per question: counts per choice (choice questions, age brackets), average (rating), count (text).
+  const summary = cols.map((q) => {
     const counts: Record<string, number> = {};
     let answeredCount = 0;
     let ratingSum = 0;
@@ -310,24 +389,24 @@ export async function surveyResults(shop: string, opts: { days?: number; take?: 
       if (v === undefined) continue;
       answeredCount++;
       if (q.type === "rating") ratingSum += Number(v) || 0;
-      if (q.type === "single" || q.type === "multi") {
-        for (const label of Array.isArray(v) ? v : [v]) {
-          const key = String(label).startsWith("Other: ") ? "Other" : String(label);
-          counts[key] = (counts[key] || 0) + 1;
-        }
+      const labels = q.type === "single" || q.type === "multi" ? (Array.isArray(v) ? v : [v]).map(String) : q.ageBuckets ? ageBuckets(v) : [];
+      for (const label of labels) {
+        const key = label.startsWith("Other: ") ? "Other" : label;
+        counts[key] = (counts[key] || 0) + 1;
       }
     }
     return {
       id: q.id,
       type: q.type,
-      label: q.label.en,
+      label: q.label,
+      earlier: q.earlier,
       answered: answeredCount,
       average: q.type === "rating" && answeredCount ? Math.round((ratingSum / answeredCount) * 10) / 10 : null,
       counts: Object.entries(counts)
         .sort((a, b) => b[1] - a[1])
         .map(([label, count]) => ({ label, count, pct: answeredCount ? Math.round((count / answeredCount) * 1000) / 10 : 0 })),
     };
-  });
+  }).filter((q) => !q.earlier || q.answered);
   // Orders whose A/B group arrived after the answer (the order is created after the Thank you page shows).
   const missingAb = recent.filter((r) => !r.ab).map((r) => r.orderId);
   const late = missingAb.length ? await prisma.experimentOrder.findMany({ where: { shop, orderId: { in: missingAb } } }) : [];
@@ -366,11 +445,20 @@ export async function surveyCsv(shop: string) {
   const s = await getSurvey(shop);
   const questions = s ? parseQuestions(s.questions) : [];
   const rows = await prisma.surveyResponse.findMany({ where: { shop }, orderBy: { createdAt: "desc" }, take: 50000 });
+  const cols = columnsFor(questions, parseArchive((s as any)?.archive), rows);
   const esc = (v: unknown) => {
     const t = String(v ?? "");
     return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
   };
-  const header = ["Submitted at", "Order", "Email", "Language", "A/B group", "Discount code", ...questions.map((q) => q.label.en)];
+  const header = [
+    "Submitted at",
+    "Order",
+    "Email",
+    "Language",
+    "A/B group",
+    "Discount code",
+    ...cols.flatMap((q) => (q.ageBuckets ? [q.label, `${q.label} – age brackets`] : [q.earlier ? `${q.label} (earlier question)` : q.label])),
+  ];
   const lines = [header.map(esc).join(",")];
   for (const r of rows) {
     let a: Record<string, unknown> = {};
@@ -385,9 +473,10 @@ export async function surveyCsv(shop: string) {
         r.language || "",
         r.ab || "",
         r.discountCode || "",
-        ...questions.map((q) => {
+        ...cols.flatMap((q) => {
           const v = a[q.id];
-          return Array.isArray(v) ? v.join("; ") : v ?? "";
+          const text = Array.isArray(v) ? v.join("; ") : v ?? "";
+          return q.ageBuckets ? [text, v === undefined ? "" : ageBuckets(v).join("; ")] : [text];
         }),
       ]
         .map(esc)

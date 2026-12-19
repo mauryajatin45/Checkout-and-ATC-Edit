@@ -81,8 +81,18 @@ async function main() {
   log("Schema up to date.\n" + res.out);
 }
 
-main().catch((err) => {
-  // Never block the app from booting on a migration problem: the tables already
-  // exist in production. Log loudly so it shows up in Coolify logs.
-  console.error("[migrate] ❌ MIGRATION FAILED — app will still start.\n", err?.message ?? err);
-});
+main()
+  .catch((err) => {
+    // Never block the app from booting on a migration problem: the tables already
+    // exist in production. Log loudly so it shows up in Coolify logs.
+    console.error("[migrate] ❌ MIGRATION FAILED — app will still start.\n", err?.message ?? err);
+  })
+  .then(async () => {
+    // One-time data repairs (each is a no-op once done).
+    try {
+      const { repairSurvey20261219 } = await import("./repair-survey-20261219.mjs");
+      await repairSurvey20261219();
+    } catch (err) {
+      console.error("[migrate] survey repair failed — app will still start.\n", err?.message ?? err);
+    }
+  });
