@@ -1,8 +1,9 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "@remix-run/node";
 import { json } from "@remix-run/node";
-import { useLoaderData, useNavigate, useSubmit, useNavigation, useActionData } from "@remix-run/react";
+import { useLoaderData, useNavigate, useSubmit, useNavigation, useActionData, useSearchParams } from "@remix-run/react";
 import { ImportExportCard } from "../components/ImportExportCard";
-import { SetupTip, StatRow } from "../components/SetupTip";
+import { PostPurchaseResults, RESULT_PERIODS } from "../components/PostPurchaseResults";
+import { SetupTip } from "../components/SetupTip";
 import { useState } from "react";
 import {
   Page,
@@ -26,7 +27,6 @@ import prisma from "../db.server";
 import {
   ensureStore,
   listFunnels,
-  funnelStats,
   setFunnelEnabled,
   deleteFunnel,
   duplicateFunnel,
@@ -37,6 +37,8 @@ import {
   validateFunnel,
 } from "../models/postPurchase.server";
 import { rechargeConfigured } from "../lib/recharge.server";
+import { funnelPerformance, type Period } from "../lib/funnelPerformance.server";
+import { offerResults } from "../lib/offerResults";
 import {
   parseJsonArray,
   type TriggerProduct,
@@ -46,9 +48,11 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
   await ensureStore(session.shop, session.accessToken || undefined);
   const since = new Date(Date.now() - 48 * 3600000);
-  const [funnels, stats, callGroups, recentCalls, nextBox] = await Promise.all([
+  const p = new URL(request.url).searchParams.get("period");
+  const period = (RESULT_PERIODS.some(([k]) => k === p) ? p : "7d") as Period;
+  const [funnels, perf, callGroups, recentCalls, nextBox] = await Promise.all([
     listFunnels(session.shop),
-    funnelStats(session.shop, 30),
+    funnelPerformance(session.shop, period),
     prisma.extensionLog.groupBy({
       by: ["path", "status"],
       where: { createdAt: { gte: since }, path: { startsWith: "/api/post-purchase" } },
@@ -65,7 +69,15 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   ]);
   return json({
     funnels,
-    stats: stats.byFunnel,
+    byFunnel: Object.fromEntries((perf?.funnels || []).map((f) => [f.id, { saw: f.pages, took: f.takers, rate: f.takeRate, revenue: f.revenue }])),
+    results: {
+      period,
+      saw: perf?.total.pages || 0,
+      took: perf?.total.takers || 0,
+      revenue: perf?.total.revenue || 0,
+      previous: perf?.previous || null,
+      offers: offerResults((perf?.funnels || []) as Parameters<typeof offerResults>[0]),
+    },
     shop: session.shop,
     callGroups,
     recentCalls,
@@ -138,7 +150,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 const money = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export default function PostPurchaseIndex() {
-  const { funnels, stats, shop, callGroups, recentCalls, nextBox, rechargeReady } = useLoaderData<typeof loader>();
+  const { funnels, byFunnel, results, shop, callGroups, recentCalls, nextBox, rechargeReady } = useLoaderData<typeof loader>();
   const importResult = useActionData<typeof action>() as any;
   const exportJson = JSON.stringify(
     funnels.map((f: any) => ({
@@ -165,12 +177,9 @@ export default function PostPurchaseIndex() {
   const navigation = useNavigation();
   const busy = navigation.state !== "idle";
   const [tab, setTab] = useState(0);
+  const [, setParams] = useSearchParams();
+  const periodName = RESULT_PERIODS.find(([k]) => k === results.period)?.[1] || "";
 
-  const totals = Object.values(stats).reduce(
-    (a, s) => ({ views: a.views + s.views, accepts: a.accepts + s.accepts, revenue: a.revenue + s.revenue }),
-    { views: 0, accepts: 0, revenue: 0 },
-  );
-  const conv = totals.views ? Math.round((totals.accepts / totals.views) * 1000) / 10 : 0;
   const storeHandle = shop.replace(".myshopify.com", "");
 
   const post = (intent: string, id: string, extra: Record<string, string> = {}) => {
@@ -182,7 +191,7 @@ export default function PostPurchaseIndex() {
   };
 
   const rows = funnels.map((f, index) => {
-    const s = stats[f.id] || { views: 0, accepts: 0, revenue: 0, conversion: 0 };
+    const s = byFunnel[f.id] || { saw: 0, took: 0, rate: 0, revenue: 0 };
     const triggers = parseJsonArray<TriggerProduct>(f.triggerProducts);
     const first = f.steps[0];
     return (
@@ -206,9 +215,12 @@ export default function PostPurchaseIndex() {
             {f.triggerType === "all" ? "All orders" : triggers.map((t) => t.title).join(", ") || "—"}
           </Text>
         </IndexTable.Cell>
-        <IndexTable.Cell><Text as="span" numeric>{s.views.toLocaleString()}</Text></IndexTable.Cell>
-        <IndexTable.Cell><Text as="span" numeric>{s.accepts.toLocaleString()}</Text></IndexTable.Cell>
-        <IndexTable.Cell><Text as="span" numeric>{s.conversion}%</Text></IndexTable.Cell>
+        <IndexTable.Cell>
+          <BlockStack gap="050" inlineAlign="end">
+            <Text as="span" numeric fontWeight="semibold">{s.saw ? `${s.rate.toFixed(1)}%` : "–"}</Text>
+            <Text as="span" variant="bodySm" tone="subdued" numeric>{`${s.took.toLocaleString()} of ${s.saw.toLocaleString()}`}</Text>
+          </BlockStack>
+        </IndexTable.Cell>
         <IndexTable.Cell><Text as="span" numeric fontWeight="semibold">{money(s.revenue)}</Text></IndexTable.Cell>
         <IndexTable.Cell>
           <div onClick={(e) => e.stopPropagation()}>
@@ -238,6 +250,7 @@ export default function PostPurchaseIndex() {
   const errorCalls = callGroups.filter((g) => g.status >= 400).reduce((x, g) => x + g._count._all, 0);
   const toFix = (nextBox.counts.failed || 0) + (nextBox.stuck || 0) + (errorCalls ? 1 : 0);
   const TABS = [
+    { id: "results", content: "Results" },
     { id: "funnels", content: `Funnels (${funnels.length})` },
     { id: "health", content: toFix ? `Health checks · ${toFix} to look at` : "Health checks" },
     { id: "import", content: "Import / export" },
@@ -248,23 +261,22 @@ export default function PostPurchaseIndex() {
       title="Post-purchase offers"
       subtitle="One-click offers shown right after payment, before the thank-you page. Charged to the same card."
       primaryAction={{ content: "Create funnel", onAction: () => navigate("/app/post-purchase/new") }}
-      secondaryActions={[{ content: "Performance by offer", onAction: () => navigate("/app/post-purchase/performance") }]}
+      secondaryActions={[{ content: "Every number", onAction: () => navigate(`/app/post-purchase/performance?period=${results.period}`) }]}
     >
       <TitleBar title="Post-purchase offers" />
       <BlockStack gap="400">
-        <StatRow
-          items={[
-            { label: "Offer pages shown, 30 days", value: totals.views.toLocaleString() },
-            { label: "Offers accepted", value: totals.accepts.toLocaleString() },
-            { label: "Acceptance rate", value: `${conv}%` },
-            { label: "Extra revenue", value: money(Math.round(totals.revenue * 100) / 100) },
-          ]}
-        />
         <Card padding="0">
           <Tabs tabs={TABS} selected={tab} onSelect={setTab} />
         </Card>
 
         {tab === 0 && (
+          <PostPurchaseResults
+            data={results}
+            onPeriod={(k) => setParams(new URLSearchParams({ period: k }), { preventScrollReset: true })}
+          />
+        )}
+
+        {tab === 1 && (
           <BlockStack gap="400">
           <Card padding="0">
               {funnels.length === 0 ? (
@@ -286,10 +298,8 @@ export default function PostPurchaseIndex() {
                     { title: "Funnel" },
                     { title: "Status" },
                     { title: "Shows on orders with" },
-                    { title: "Views", alignment: "end" },
-                    { title: "Accepted", alignment: "end" },
-                    { title: "Rate", alignment: "end" },
-                    { title: "Revenue", alignment: "end" },
+                    { title: `Take rate, ${periodName.toLowerCase()}`, alignment: "end" },
+                    { title: "Extra revenue", alignment: "end" },
                     { title: "", alignment: "end" },
                   ]}
                 >
@@ -310,14 +320,14 @@ export default function PostPurchaseIndex() {
                 <List.Item>Only live funnels are used. When several match an order, the highest priority wins.</List.Item>
                 <List.Item>Shopify shows the page only for online-store orders with a shipping address, $0.50 or more.</List.Item>
                 <List.Item>An offer is skipped if the order already contains that product (you can turn this off per offer).</List.Item>
-                <List.Item>Stats count one view, accept or decline per order and offer. Revenue is what the customer was charged.</List.Item>
+                <List.Item>Take rate = customers who took an offer ÷ customers who saw one. Each customer counts once. Revenue is what they were charged.</List.Item>
               </List>
               </BlockStack>
             </SetupTip>
           </BlockStack>
         )}
 
-        {tab === 1 && (
+        {tab === 2 && (
           <BlockStack gap="400">
           <Card>
             <BlockStack gap="200">
@@ -394,7 +404,7 @@ export default function PostPurchaseIndex() {
           </BlockStack>
         )}
 
-        {tab === 2 && (
+        {tab === 3 && (
           <ImportExportCard
             what="funnels"
             exportJson={exportJson}
