@@ -85,7 +85,7 @@ export default function FunnelPerformance() {
                 headings={["Funnel", "Status", "Customers", "Took one", "Take rate", "Said no", "Revenue", "Revenue / customer", "Est. profit", "Charge errors"]}
                 rows={perf.funnels.map((f: any) => [
                   f.name,
-                  f.enabled ? <Badge tone="success">Live</Badge> : <Badge>Paused</Badge>,
+                  f.enabled ? <Badge tone="success">Live</Badge> : f.inTest ? <Badge tone="info">In A/B test</Badge> : <Badge>Paused</Badge>,
                   f.pages,
                   f.takers,
                   `${f.takeRate}%`,

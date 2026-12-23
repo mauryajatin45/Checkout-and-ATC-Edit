@@ -23,7 +23,7 @@ export type OfferStep = {
   accepts: number;
   revenue: number;
 };
-export type FunnelRow = { id: string; name: string; enabled: boolean; pages: number; takers: number; revenue: number; offers: OfferStep[] };
+export type FunnelRow = { id: string; name: string; enabled: boolean; inTest?: boolean; pages: number; takers: number; revenue: number; offers: OfferStep[] };
 
 export type OfferResult = {
   key: string;
@@ -60,9 +60,11 @@ export function offerLabel(o: Pick<OfferStep, "product" | "variant" | "type" | "
 export function offerResults(funnels: FunnelRow[]): OfferResult[] {
   const map = new Map<string, OfferResult>();
   for (const f of funnels) {
+    const live = f.enabled || !!f.inTest;
     for (const o of f.offers) {
       const { name, detail } = offerLabel(o);
-      const key = [name, detail, o.type].join("|").toLowerCase();
+      // The 3-month box is the same offer on the English and the Spanish page.
+      const key = [name, o.threeMonth ? "" : detail, o.type].join("|").toLowerCase();
       const row: OfferResult = map.get(key) || {
         key, name, detail, image: null, saw: 0, took: 0, rate: 0, revenue: 0, per100: 0,
         paidLater: o.type === "next_box", enough: false, live: false, places: [],
@@ -72,8 +74,8 @@ export function offerResults(funnels: FunnelRow[]): OfferResult[] {
       row.saw += o.views;
       row.took += o.accepts;
       row.revenue += o.revenue;
-      row.live ||= f.enabled;
-      row.places.push({ funnelId: f.id, funnel: f.name, live: f.enabled, step: o.step, saw: o.views, took: o.accepts, rate: rate(o.accepts, o.views) });
+      row.live ||= live;
+      row.places.push({ funnelId: f.id, funnel: f.name, live, step: o.step, saw: o.views, took: o.accepts, rate: rate(o.accepts, o.views) });
     }
   }
   return [...map.values()]

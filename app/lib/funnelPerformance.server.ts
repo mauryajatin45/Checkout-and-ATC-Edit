@@ -1,5 +1,6 @@
 import prisma from "../db.server";
 import { getCosts } from "./contribution.server";
+import { parseJsonArray } from "./postPurchase.shared";
 
 /*
  * Post-purchase funnel performance, per funnel and per offer, for any period:
@@ -45,7 +46,7 @@ export async function funnelPerformance(shopDomain: string, period: Period = "30
   const store = await prisma.store.findUnique({ where: { shopDomain } });
   if (!store) return null;
   const since = HOURS[period] ? new Date(Date.now() - HOURS[period] * 3600000) : new Date(0);
-  const [funnels, events, costsRow, nextBox, switches] = await Promise.all([
+  const [funnels, events, costsRow, nextBox, switches, running] = await Promise.all([
     prisma.postPurchaseFunnel.findMany({ where: { storeId: store.id }, include: { steps: { orderBy: { position: "asc" } } }, orderBy: [{ enabled: "desc" }, { priority: "desc" }] }),
     prisma.postPurchaseEvent.findMany({
       where: { storeId: store.id, createdAt: { gte: since } },
@@ -54,7 +55,10 @@ export async function funnelPerformance(shopDomain: string, period: Period = "30
     getCosts(shopDomain),
     prisma.nextBoxRequest.groupBy({ by: ["offerId", "status"], where: { shop: shopDomain, createdAt: { gte: since }, status: { not: "signed" } }, _count: { _all: true } }),
     prisma.subSwitchRequest.groupBy({ by: ["offerId", "status"], where: { shop: shopDomain, createdAt: { gte: since }, status: { not: "signed" } }, _count: { _all: true } }),
+    prisma.experiment.findMany({ where: { shop: shopDomain, status: "running" }, select: { variants: { select: { funnelIds: true } } } }),
   ]);
+  // Test funnels stay switched off: the running A/B test decides who sees them. They're in use, not paused.
+  const inTest = new Set(running.flatMap((e) => e.variants.flatMap((v) => parseJsonArray<string>(v.funnelIds))));
   const c = costsRow || ({} as any);
   const blank = () => ({ pages: 0, views: 0, accepts: 0, declines: 0, errors: 0, revenue: 0, contribution: 0, units: 0 });
   type S = ReturnType<typeof blank>;
@@ -126,6 +130,7 @@ export async function funnelPerformance(shopDomain: string, period: Period = "30
       id: f.id,
       name: f.name,
       enabled: f.enabled,
+      inTest: inTest.has(f.id),
       takers,
       takeRate: pages ? Math.round((takers / pages) * 1000) / 10 : 0,
       ...finish(s || blank(), pages),

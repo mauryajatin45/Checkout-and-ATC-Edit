@@ -69,7 +69,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   ]);
   return json({
     funnels,
-    byFunnel: Object.fromEntries((perf?.funnels || []).map((f) => [f.id, { saw: f.pages, took: f.takers, rate: f.takeRate, revenue: f.revenue }])),
+    byFunnel: Object.fromEntries((perf?.funnels || []).map((f) => [f.id, { saw: f.pages, took: f.takers, rate: f.takeRate, revenue: f.revenue, inTest: f.inTest }])),
     results: {
       period,
       saw: perf?.total.pages || 0,
@@ -191,7 +191,7 @@ export default function PostPurchaseIndex() {
   };
 
   const rows = funnels.map((f, index) => {
-    const s = byFunnel[f.id] || { saw: 0, took: 0, rate: 0, revenue: 0 };
+    const s = byFunnel[f.id] || { saw: 0, took: 0, rate: 0, revenue: 0, inTest: false };
     const triggers = parseJsonArray<TriggerProduct>(f.triggerProducts);
     const first = f.steps[0];
     return (
@@ -208,7 +208,7 @@ export default function PostPurchaseIndex() {
           </InlineStack>
         </IndexTable.Cell>
         <IndexTable.Cell>
-          <Badge tone={f.enabled ? "success" : undefined}>{f.enabled ? "Live" : "Paused"}</Badge>
+          <Badge tone={f.enabled ? "success" : s.inTest ? "info" : undefined}>{f.enabled ? "Live" : s.inTest ? "In A/B test" : "Paused"}</Badge>
         </IndexTable.Cell>
         <IndexTable.Cell>
           <Text as="span" variant="bodySm">
