@@ -1,5 +1,6 @@
 import prisma from "../db.server";
 import { getCosts } from "./contribution.server";
+import { parseJsonArray } from "./postPurchase.shared";
 
 /*
  * Post-purchase funnel performance, per funnel and per offer, for any period:
@@ -17,30 +18,57 @@ function bagsPerUnit(variantTitle?: string | null) {
   return m ? Math.max(1, Number(m[1])) : 1;
 }
 
+/** One unit price of an offer: its variant's price after the discount. */
+const unitPrice = (s: { variantPrice: string | null; discountPercent: number }) => {
+  const v = Number(s.variantPrice);
+  return Number.isFinite(v) && v > 0 ? r2(v * (1 - (s.discountPercent || 0) / 100)) : null;
+};
+
+export type TakeSummary = { saw: number; took: number; revenue: number };
+
+/** Customers who saw an offer page, customers who took at least one offer, and the extra revenue. Light enough for the home page. */
+export async function takeSummary(storeId: string, from: Date, to: Date = new Date()): Promise<TakeSummary> {
+  const events = await prisma.postPurchaseEvent.findMany({
+    where: { storeId, createdAt: { gte: from, lt: to }, type: { in: ["view", "accept"] } },
+    select: { id: true, type: true, referenceId: true, revenue: true },
+  });
+  const saw = new Set<string>();
+  const took = new Set<string>();
+  let revenue = 0;
+  for (const e of events) {
+    (e.type === "view" ? saw : took).add(e.referenceId || e.id);
+    if (e.type === "accept") revenue += e.revenue || 0;
+  }
+  return { saw: saw.size, took: took.size, revenue: r2(revenue) };
+}
+
 export async function funnelPerformance(shopDomain: string, period: Period = "30d") {
   const store = await prisma.store.findUnique({ where: { shopDomain } });
   if (!store) return null;
   const since = HOURS[period] ? new Date(Date.now() - HOURS[period] * 3600000) : new Date(0);
-  const [funnels, events, costsRow, nextBox, switches] = await Promise.all([
+  const [funnels, events, costsRow, nextBox, switches, running] = await Promise.all([
     prisma.postPurchaseFunnel.findMany({ where: { storeId: store.id }, include: { steps: { orderBy: { position: "asc" } } }, orderBy: [{ enabled: "desc" }, { priority: "desc" }] }),
     prisma.postPurchaseEvent.findMany({
       where: { storeId: store.id, createdAt: { gte: since } },
-      select: { funnelId: true, offerId: true, type: true, referenceId: true, quantity: true, revenue: true, createdAt: true },
+      select: { id: true, funnelId: true, offerId: true, type: true, referenceId: true, quantity: true, revenue: true, createdAt: true },
     }),
     getCosts(shopDomain),
     prisma.nextBoxRequest.groupBy({ by: ["offerId", "status"], where: { shop: shopDomain, createdAt: { gte: since }, status: { not: "signed" } }, _count: { _all: true } }),
     prisma.subSwitchRequest.groupBy({ by: ["offerId", "status"], where: { shop: shopDomain, createdAt: { gte: since }, status: { not: "signed" } }, _count: { _all: true } }),
+    prisma.experiment.findMany({ where: { shop: shopDomain, status: "running" }, select: { variants: { select: { funnelIds: true } } } }),
   ]);
+  // Test funnels stay switched off: the running A/B test decides who sees them. They're in use, not paused.
+  const inTest = new Set(running.flatMap((e) => e.variants.flatMap((v) => parseJsonArray<string>(v.funnelIds))));
   const c = costsRow || ({} as any);
   const blank = () => ({ pages: 0, views: 0, accepts: 0, declines: 0, errors: 0, revenue: 0, contribution: 0, units: 0 });
   type S = ReturnType<typeof blank>;
   const offerInfo = new Map(funnels.flatMap((f) => f.steps.map((s) => [s.id, { funnelId: f.id, step: s }] as const)));
 
   const byOffer = new Map<string, S>();
-  const byFunnel = new Map<string, S & { pageRefs: Set<string> }>();
+  const byFunnel = new Map<string, S & { pageRefs: Set<string>; takerRefs: Set<string> }>();
   const days = new Map<string, Map<string, { views: number; accepts: number; revenue: number }>>(); // funnel -> day -> numbers
   for (const e of events) {
-    const f = byFunnel.get(e.funnelId) || Object.assign(blank(), { pageRefs: new Set<string>() });
+    const f = byFunnel.get(e.funnelId) || Object.assign(blank(), { pageRefs: new Set<string>(), takerRefs: new Set<string>() });
     byFunnel.set(e.funnelId, f);
     const o = e.offerId ? byOffer.get(e.offerId) || blank() : null;
     if (o && e.offerId) byOffer.set(e.offerId, o);
@@ -55,6 +83,7 @@ export async function funnelPerformance(shopDomain: string, period: Period = "30
       d.views++;
       if (e.referenceId) f.pageRefs.add(e.referenceId);
     } else if (e.type === "accept") {
+      f.takerRefs.add(e.referenceId || e.id);
       const rev = e.revenue || 0;
       const step = e.offerId ? offerInfo.get(e.offerId)?.step : undefined;
       const bags = (e.quantity || 1) * bagsPerUnit(step?.variantTitle);
@@ -96,10 +125,14 @@ export async function funnelPerformance(shopDomain: string, period: Period = "30
   const rows = funnels.map((f) => {
     const s = byFunnel.get(f.id);
     const pages = s ? s.pageRefs.size || s.views : 0;
+    const takers = s ? s.takerRefs.size : 0;
     return {
       id: f.id,
       name: f.name,
       enabled: f.enabled,
+      inTest: inTest.has(f.id),
+      takers,
+      takeRate: pages ? Math.round((takers / pages) * 1000) / 10 : 0,
       ...finish(s || blank(), pages),
       offers: f.steps.map((st, i) => ({
         id: st.id,
@@ -107,18 +140,25 @@ export async function funnelPerformance(shopDomain: string, period: Period = "30
         product: st.productTitle,
         variant: st.variantTitle,
         type: st.offerType,
+        image: st.imageUrl,
+        price: unitPrice(st),
+        perKid: st.quantityPerKid,
+        fixedQuantity: st.fixedQuantity,
+        threeMonth: st.renewalSwitch,
         ...finish(byOffer.get(st.id) || blank(), byOffer.get(st.id)?.views || 0),
         nextBox: st.offerType === "next_box" ? outcome(nextBox as any, st.id) : null,
-        boxSwitch: (st as any).renewalSwitch ? outcome(switches as any, st.id) : null,
+        boxSwitch: st.renewalSwitch ? outcome(switches as any, st.id) : null,
       })),
       daily: [...(days.get(f.id) || new Map()).entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, v]) => ({ day, ...v, revenue: r2(v.revenue) })),
     };
   });
   const total = rows.reduce(
-    (t, r) => ({ pages: t.pages + r.pages, views: t.views + r.views, accepts: t.accepts + r.accepts, revenue: r2(t.revenue + r.revenue), contribution: r2(t.contribution + r.contribution) }),
-    { pages: 0, views: 0, accepts: 0, revenue: 0, contribution: 0 },
+    (t, r) => ({ pages: t.pages + r.pages, takers: t.takers + r.takers, views: t.views + r.views, accepts: t.accepts + r.accepts, revenue: r2(t.revenue + r.revenue), contribution: r2(t.contribution + r.contribution) }),
+    { pages: 0, takers: 0, views: 0, accepts: 0, revenue: 0, contribution: 0 },
   );
-  return { period, since: since.toISOString(), costsReady: !!costsRow, total, funnels: rows };
+  // The same length of time just before, for "up / down vs the previous 7 days".
+  const previous = HOURS[period] ? await takeSummary(store.id, new Date(since.getTime() - HOURS[period] * 3600000), since) : null;
+  return { period, since: since.toISOString(), costsReady: !!costsRow, total, previous, funnels: rows };
 }
 
 /** Event-level CSV (one row per page view / accept / decline / error) with funnel and offer names. */

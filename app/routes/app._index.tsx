@@ -4,7 +4,9 @@ import { useLoaderData, useNavigate } from "@remix-run/react";
 import { TitleBar } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
-import { ensureStore, funnelStats } from "../models/postPurchase.server";
+import { ensureStore } from "../models/postPurchase.server";
+import { takeSummary } from "../lib/funnelPerformance.server";
+import { rate } from "../lib/offerResults";
 import { contributionReport } from "../lib/contribution.server";
 import { rechargeConfigured } from "../lib/recharge.server";
 import { testVerdict } from "../lib/testVerdict";
@@ -23,9 +25,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const store = await ensureStore(shop, session.accessToken || undefined);
   const storeId = (store as any)?.id || (await prisma.store.findUnique({ where: { shopDomain: shop } }))?.id || "";
 
-  const [day, month, running, failedSwitches, failedNextBox, extErrors, funnels, tyCampaigns, upsells, timer, trust, survey, sticky, reviews] = await Promise.all([
-    funnelStats(shop, 1),
-    funnelStats(shop, 30),
+  const [d, m, running, failedSwitches, failedNextBox, extErrors, funnels, tyCampaigns, upsells, timer, trust, survey, sticky, reviews] = await Promise.all([
+    takeSummary(storeId, new Date(Date.now() - DAY)),
+    takeSummary(storeId, new Date(Date.now() - 30 * DAY)),
     prisma.experiment.findMany({ where: { shop, status: "running" }, include: { variants: { orderBy: { position: "asc" } } }, orderBy: { startedAt: "asc" } }),
     prisma.subSwitchRequest.count({ where: { shop, status: "failed", createdAt: { gte: new Date(Date.now() - 7 * DAY) } } }),
     prisma.nextBoxRequest.count({ where: { shop, status: "failed", createdAt: { gte: new Date(Date.now() - 7 * DAY) } } }),
@@ -39,11 +41,6 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     prisma.stickyAtcConfig.count({ where: { enabled: true, product: { storeId } } }),
     prisma.checkoutConfig.count({ where: { enabled: true, product: { storeId } } }),
   ]);
-
-  const sum = (s: Record<string, { views: number; accepts: number; revenue: number }>) =>
-    Object.values(s).reduce((a, x) => ({ views: a.views + x.views, accepts: a.accepts + x.accepts, revenue: a.revenue + x.revenue }), { views: 0, accepts: 0, revenue: 0 });
-  const d = sum(day.byFunnel);
-  const m = sum(month.byFunnel);
 
   const attention: Attention[] = [];
   if (failedSwitches) attention.push({ tone: "critical", title: `${failedSwitches} subscription switch${failedSwitches === 1 ? "" : "es"} failed`, detail: "Customers took the 3-month box but Recharge wasn't updated.", url: "/app/experiments", action: "Review" });
@@ -78,9 +75,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const data: HomeData = {
     attention,
     money: [
-      { label: "Post-purchase extra revenue, last 24h", value: money(d.revenue), sub: `${d.accepts} offers accepted` },
-      { label: "Offer acceptance rate, last 24h", value: d.views ? `${Math.round((d.accepts / d.views) * 1000) / 10}%` : "—", sub: `${d.views.toLocaleString()} offer pages shown` },
-      { label: "Post-purchase extra revenue, 30 days", value: money(m.revenue), sub: `${m.accepts.toLocaleString()} offers accepted` },
+      { label: "Post-purchase extra revenue, last 24h", value: money(d.revenue), sub: `${d.took.toLocaleString()} customers took an offer` },
+      { label: "Post-purchase take rate, last 24h", value: d.saw ? `${rate(d.took, d.saw)}%` : "—", sub: `${d.took.toLocaleString()} of ${d.saw.toLocaleString()} customers who saw an offer` },
+      { label: "Post-purchase extra revenue, 30 days", value: money(m.revenue), sub: `${m.took.toLocaleString()} customers took an offer` },
     ],
     tests,
     features,

@@ -159,7 +159,7 @@ export async function dailyReport(shop: string, opts: { hours?: number } = {}) {
     const shown = perf.funnels.filter((f: any) => f.pages > 0);
     if (shown.length) {
       blocks.push(
-        `**Post-purchase offers, whole store (last ${hours <= 24 ? "24 hours" : hours <= 168 ? "7 days" : "30 days"}, not just the test):** ${perf.total.pages} offer pages shown, ${perf.total.accepts} accepted (${perf.total.pages ? Math.round((perf.total.accepts / perf.total.pages) * 1000) / 10 : 0}%), ${money(perf.total.revenue)} extra revenue, about ${money(perf.total.contribution)} profit before ad spend.`,
+        `**Post-purchase offers, whole store (last ${hours <= 24 ? "24 hours" : hours <= 168 ? "7 days" : "30 days"}, not just the test):** ${perf.total.pages} customers saw an offer, ${perf.total.takers} took one (${pct(perf.total.takers, perf.total.pages)} take rate), ${money(perf.total.revenue)} extra revenue, about ${money(perf.total.contribution)} profit before ad spend.`,
       );
     }
     data.push({ funnels: perf.funnels.map((f: any) => ({ name: f.name, pages: f.pages, accepts: f.accepts, revenue: f.revenue, contribution: f.contribution })) });

@@ -6,6 +6,7 @@ import { Badge, BlockStack, Box, Button, ButtonGroup, Card, DataTable, InlineSta
 import { TitleBar } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
 import { funnelPerformance, type Period } from "../lib/funnelPerformance.server";
+import { rate } from "../lib/offerResults";
 
 const PERIODS: Array<[Period, string]> = [
   ["24h", "Last 24 hours"],
@@ -18,7 +19,7 @@ const PERIODS: Array<[Period, string]> = [
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
   const p = new URL(request.url).searchParams.get("period") as Period;
-  const period: Period = PERIODS.some(([k]) => k === p) ? p : "30d";
+  const period: Period = PERIODS.some(([k]) => k === p) ? p : "7d";
   return json({ perf: await funnelPerformance(session.shop, period) });
 };
 
@@ -29,13 +30,13 @@ const outcome = (o: Record<string, number> | null) =>
 export default function FunnelPerformance() {
   const { perf } = useLoaderData<typeof loader>();
   const [, setParams] = useSearchParams();
-  const period = (perf?.period || "30d") as Period;
+  const period = (perf?.period || "7d") as Period;
   if (!perf) return <Page title="Funnel performance"><Text as="p">No data yet.</Text></Page>;
   return (
     <Page
       backAction={{ url: "/app/post-purchase" }}
-      title="Funnel performance"
-      subtitle="Every post-purchase funnel and offer, for the period you pick."
+      title="Every number"
+      subtitle="The full breakdown by funnel and offer. For the short answer, see Results."
       secondaryActions={[
         {
           content: "Export events (CSV)",
@@ -51,7 +52,7 @@ export default function FunnelPerformance() {
         },
       ]}
     >
-      <TitleBar title="Funnel performance" />
+      <TitleBar title="Every number" />
       <Layout>
         <Layout.Section>
           <BlockStack gap="400">
@@ -65,11 +66,11 @@ export default function FunnelPerformance() {
             <Card>
               <InlineStack gap="800" wrap>
                 {[
-                  ["Pages shown", String(perf.total.pages)],
-                  ["Offers accepted", String(perf.total.accepts)],
-                  ["Accept rate (per page)", perf.total.pages ? `${Math.round((perf.total.accepts / perf.total.pages) * 1000) / 10}%` : "–"],
-                  ["Upsell revenue", money(perf.total.revenue)],
-                  ["Est. upsell contribution", money(perf.total.contribution)],
+                  ["Customers who saw an offer", perf.total.pages.toLocaleString()],
+                  ["Took at least one", perf.total.takers.toLocaleString()],
+                  ["Take rate", perf.total.pages ? `${rate(perf.total.takers, perf.total.pages)}%` : "–"],
+                  ["Extra revenue", money(perf.total.revenue)],
+                  ["Est. profit before ad spend", money(perf.total.contribution)],
                 ].map(([l, v]) => (
                   <BlockStack key={l} gap="100">
                     <Text as="span" tone="subdued" variant="bodySm">{l}</Text>
@@ -81,14 +82,14 @@ export default function FunnelPerformance() {
             <Card padding="0">
               <DataTable
                 columnContentTypes={["text", "text", "numeric", "numeric", "numeric", "numeric", "numeric", "numeric", "numeric", "numeric"]}
-                headings={["Funnel", "Status", "Pages", "Accepts", "Declines", "Accept rate", "Revenue", "Rev / page", "Est. contribution", "Charge errors"]}
+                headings={["Funnel", "Status", "Customers", "Took one", "Take rate", "Said no", "Revenue", "Revenue / customer", "Est. profit", "Charge errors"]}
                 rows={perf.funnels.map((f: any) => [
                   f.name,
-                  f.enabled ? <Badge tone="success">Live</Badge> : <Badge>Paused</Badge>,
+                  f.enabled ? <Badge tone="success">Live</Badge> : f.inTest ? <Badge tone="info">In A/B test</Badge> : <Badge>Paused</Badge>,
                   f.pages,
-                  f.accepts,
+                  f.takers,
+                  `${f.takeRate}%`,
                   f.declines,
-                  `${f.acceptRate}%`,
                   money(f.revenue),
                   money(f.revenuePerPage),
                   money(f.contribution),
@@ -107,14 +108,14 @@ export default function FunnelPerformance() {
                     </InlineStack>
                     <DataTable
                       columnContentTypes={["text", "text", "numeric", "numeric", "numeric", "numeric", "numeric", "numeric", "text"]}
-                      headings={["Offer", "Type", "Views", "Accepts", "Declines", "Accept rate", "Revenue", "Est. contribution", "Next box / 3-month box"]}
+                      headings={["Offer", "Type", "Saw it", "Took it", "Take rate", "Said no", "Revenue", "Est. profit", "Next box / 3-month box"]}
                       rows={f.offers.map((o: any) => [
                         `${o.step}. ${o.product}${o.variant ? ` · ${o.variant}` : ""}`,
                         o.type === "next_box" ? "Next box ($0 today)" : "Charged now",
                         o.views,
                         o.accepts,
-                        o.declines,
                         `${o.acceptRate}%`,
+                        o.declines,
                         money(o.revenue),
                         money(o.contribution),
                         o.nextBox ? outcome(o.nextBox) : o.boxSwitch ? outcome(o.boxSwitch) : "–",
@@ -122,7 +123,7 @@ export default function FunnelPerformance() {
                     />
                     {f.daily.length > 1 && (
                       <Box>
-                        <Text as="p" variant="bodySm" tone="subdued">By day (views · accepts · revenue)</Text>
+                        <Text as="p" variant="bodySm" tone="subdued">By day (offers seen · taken · revenue)</Text>
                         <Text as="p" variant="bodySm">
                           {f.daily.map((d: any, i: number) => (
                             <Fragment key={d.day}>
@@ -137,7 +138,7 @@ export default function FunnelPerformance() {
                 </Card>
               ))}
             <Text as="p" variant="bodySm" tone="subdued">
-              Est. contribution = upsell revenue − product cost − extra pick/pack per bag − card fee per charge (it ships in the same box, so no extra postage). "Next box" offers charge $0 today; their revenue comes with the next subscription charge. Costs: A/B Tests → Costs.
+              Est. profit = upsell revenue − product cost − extra pick/pack per bag − card fee per charge (it ships in the same box, so no extra postage). "Next box" offers charge $0 today; their revenue comes with the next subscription charge. Costs: A/B Tests → Costs.
             </Text>
           </BlockStack>
         </Layout.Section>
