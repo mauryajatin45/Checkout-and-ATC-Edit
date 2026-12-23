@@ -38,6 +38,7 @@ export type OfferResult = {
   paidLater: boolean; // "next box": nothing charged today
   enough: boolean;
   live: boolean;
+  spanish: boolean;
   places: Array<{ funnelId: string; funnel: string; live: boolean; step: number; saw: number; took: number; rate: number }>;
 };
 
@@ -46,6 +47,8 @@ export type SortBy = "rate" | "took" | "per100";
 export const rate = (took: number, saw: number) => (saw ? Math.round((took / saw) * 1000) / 10 : 0);
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const usd = (n: number) => `$${n.toFixed(2)}`;
+
+const isSpanish = (title: string) => /gomitas|bolsa|niñ|adulto/i.test(title);
 
 /** What to call an offer, so two versions of the same product (e.g. $29.99 vs $24.99) are easy to tell apart. */
 export function offerLabel(o: Pick<OfferStep, "product" | "variant" | "type" | "price" | "perKid" | "fixedQuantity" | "threeMonth">) {
@@ -67,9 +70,10 @@ export function offerResults(funnels: FunnelRow[]): OfferResult[] {
       const key = [name, o.threeMonth ? "" : detail, o.type].join("|").toLowerCase();
       const row: OfferResult = map.get(key) || {
         key, name, detail, image: null, saw: 0, took: 0, rate: 0, revenue: 0, per100: 0,
-        paidLater: o.type === "next_box", enough: false, live: false, places: [],
+        paidLater: o.type === "next_box", enough: false, live: false, spanish: !o.threeMonth && isSpanish(o.product), places: [],
       };
       map.set(key, row);
+      if (o.threeMonth && row.detail !== detail) row.detail = "English and Spanish pages";
       row.image ||= o.image || null;
       row.saw += o.views;
       row.took += o.accepts;
@@ -79,14 +83,14 @@ export function offerResults(funnels: FunnelRow[]): OfferResult[] {
     }
   }
   return [...map.values()]
-    .filter((r) => r.saw > 0 || r.live)
+    .filter((r) => r.saw > 0)
     .map((r) => ({
       ...r,
       rate: rate(r.took, r.saw),
       revenue: r2(r.revenue),
       per100: r.saw ? r2((r.revenue / r.saw) * 100) : 0,
       enough: r.saw >= MIN_SAW,
-      places: r.places.filter((p) => p.saw > 0 || p.live).sort((a, b) => b.saw - a.saw),
+      places: r.places.filter((p) => p.saw > 0).sort((a, b) => b.saw - a.saw),
     }));
 }
 
