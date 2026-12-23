@@ -153,7 +153,7 @@ export function PostPurchaseResults({ data, onPeriod }: { data: ResultsData; onP
           </>
         )}
         {list.map((o, i) => {
-          const top = i === 0 && o.enough && o[sort] > 0;
+          const top = i === 0 && o.enough && o[sort] > 0 && (sort !== "rate" || !!win?.clear);
           const value = sort === "rate" ? pc(o.rate) : sort === "took" ? n(o.took) : o.paidLater ? "Paid later" : usd0(o.per100);
           return (
             <div key={o.key}>
@@ -170,6 +170,7 @@ export function PostPurchaseResults({ data, onPeriod }: { data: ResultsData; onP
                   <BlockStack gap="050">
                     <InlineStack gap="200" blockAlign="center">
                       <Text as="span" variant="bodyMd" fontWeight="semibold">{o.name}</Text>
+                      {o.spanish && <Badge tone="info">Spanish</Badge>}
                       {!o.live && <Badge>Paused</Badge>}
                     </InlineStack>
                     <Text as="span" variant="bodySm" tone="subdued">{o.detail}</Text>
