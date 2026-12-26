@@ -263,7 +263,7 @@ export default function Results() {
         <Tile title="CPA" offers={r.offers} color={color} control={r.control} challenger={r.challenger} value={(o) => (o.cpa === null ? null : money(o.cpa))} better={{ raw: (o) => o.cpa, dir: "down" }} note={ready ? undefined : "Needs Meta ad spend"} />
         <Tile title="Conversion rate" offers={r.offers} color={color} control={r.control} challenger={r.challenger} value={(o) => (o.conversion === null ? null : pct(o.conversion))} better={{ raw: (o) => o.conversion, dir: "up" }} />
         <Tile title="Average order" offers={r.offers} color={color} control={r.control} challenger={r.challenger} value={(o) => (o.aov === null ? null : money(o.aov))} better={{ raw: (o) => o.aov, dir: "up" }} />
-        <Tile title="Profit per visitor" offers={r.offers} color={color} control={r.control} challenger={r.challenger} value={(o) => (o.profitPerVisitor === null ? null : money(o.profitPerVisitor))} better={{ raw: (o) => o.profitPerVisitor, dir: "up" }} />
+        <Tile title="Profit per visitor, before ads" offers={r.offers} color={color} control={r.control} challenger={r.challenger} value={(o) => (o.profitPerVisitor === null ? null : money(o.profitPerVisitor))} better={{ raw: (o) => o.profitPerVisitor, dir: "up" }} />
       </div>
 
       <section className={`card${loading ? " busy" : ""}`}>
