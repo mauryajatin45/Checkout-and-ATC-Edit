@@ -4,7 +4,7 @@ import { recordAddToCart, recordVisit } from "../models/experiments.server";
 
 /**
  * Storefront beacon through the app proxy (/apps/checkout-atc/api/ab/visit): a visitor entered a test.
- * Body (text or JSON): { t: testKey, g: group, v: visitorId, p: page handle, d: device, r: returning 0/1, c: campaign },
+ * Body (text or JSON): { t: testKey, g: group, v: visitorId, p: page handle, d: device, r: returning 0/1, c: first-touch campaign, u: this visit's campaign },
  * or { t, v, e: "atc" } for the first add to cart. Signed by Shopify's app proxy.
  */
 export const action = async ({ request }: ActionFunctionArgs) => {
@@ -19,6 +19,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         device: body.d ? String(body.d) : undefined,
         returning: body.r === 1 || body.r === true ? true : body.r === 0 || body.r === false ? false : undefined,
         campaign: body.c ? String(body.c) : undefined,
+        entryCampaign: body.u ? String(body.u) : undefined,
       });
     }
   } catch (err) {

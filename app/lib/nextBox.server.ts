@@ -178,6 +178,10 @@ export function startNextBoxWorker() {
     import("./testOrderCleanup.server")
       .then((m) => m.processTestOrderCleanups())
       .catch((err) => console.error("[TestCleanup] run failed:", err));
+    // Offer tests: hourly Meta ad spend (skipped on servers without META_ADS_TOKEN).
+    import("./metaSpend.server")
+      .then((m) => m.processMetaSpend())
+      .catch((err) => console.error("[MetaSpend] run failed:", err));
   }, MINUTE);
   globalThis.__nextBoxWorker.unref?.();
 }
