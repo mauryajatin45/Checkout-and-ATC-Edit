@@ -3,6 +3,7 @@ api_version = "2026-07"
 [[extensions]]
 name = "Customer Survey"
 handle = "order-survey"
+uid = "a4aef126-40e2-3624-4ec1-add397bb583dc86edfc0"
 type = "ui_extension"
 
 [extensions.capabilities]
