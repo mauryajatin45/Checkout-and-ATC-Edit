@@ -424,6 +424,14 @@ model Experiment {
   minDays        Int                 @default(14)
   // Secret part of the private results link (/r/<token>). Null = link off.
   shareToken     String?             @unique
+  // pdp: the test ends when a test offer reaches this many orders (null = no cap). capPublishedAt: storefront told.
+  orderCap       Int?
+  capReachedAt   DateTime?
+  capPublishedAt DateTime?
+  // pdp: warn (never stop) when a test offer's conversion or CPA is this % worse than the current offer
+  alertPercent   Int?
+  alertAt        DateTime?
+  alertText      String?             @db.Text
   startedAt      DateTime?
   endedAt        DateTime?
   variants       ExperimentVariant[]

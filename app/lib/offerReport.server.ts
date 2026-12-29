@@ -55,6 +55,14 @@ export async function offerReport(token: string, filters: { period: Period; page
   return data;
 }
 
+/** Ad spend per order for each group over the whole test; empty until ad spend is connected. */
+export async function spendPerOrder(experimentId: string): Promise<Record<string, number | null>> {
+  const exp = await prisma.experiment.findUnique({ where: { id: experimentId }, include: { variants: { orderBy: { position: "asc" } } } });
+  if (!exp || !(await prisma.adSpendDay.count({ where: { shop: exp.shop } }))) return {};
+  const r = await build(exp, { period: "all", page: "all" });
+  return Object.fromEntries(r.offers.map((o) => [o.key, o.cpa]));
+}
+
 type Exp = Prisma.ExperimentGetPayload<{ include: { variants: true } }>;
 export type OfferReport = Awaited<ReturnType<typeof build>>;
 
@@ -321,6 +329,9 @@ async function build(exp: Exp, filters: { period: Period; page: PageFilter }) {
       endedAt: exp.endedAt ? exp.endedAt.toISOString() : null,
       day: started ? daysRun + 1 : 0,
       minDays: exp.minDays,
+      orderCap: exp.orderCap,
+      capReached: !!exp.capReachedAt,
+      alert: exp.alertText,
       weights: arms.map((a) => Math.round(((weights[a] || 0) / (arms.reduce((x, k) => x + (weights[k] || 0), 0) || 1)) * 100)),
     },
     control,

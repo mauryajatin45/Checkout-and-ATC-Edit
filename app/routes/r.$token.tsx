@@ -127,7 +127,10 @@ export default function Results() {
   const dayValue = (x: Report["daily"][number]["offers"][string]) => (metric === "profit" ? (x.visitors ? (x.profit / x.visitors) * 100 : null) : x[metric]);
   const points = r.daily.map((d) => ({ day: d.day, partial: d.partial, values: Object.fromEntries(r.offers.map((o) => [o.key, dayValue(d.offers[o.key])])) }));
 
+  const filtersOff = r.filters.period === "all" && r.filters.page === "all";
   const warnings = [
+    r.test.alert,
+    r.test.capReached && `The test ended by itself when the test offer reached ${r.test.orderCap} orders.`,
     !ready && (r.data.accounts ? "Ad spend hasn't come in yet, so CPA is empty. It fills in by itself within the hour." : "Meta isn't connected yet, so ad spend and CPA are empty."),
     ready && r.data.spendProblem && `Meta didn't answer the last time we asked. Ad spend is from ${r.data.spendSyncedAt ? at(r.data.spendSyncedAt) : "an earlier read"}.`,
     !r.data.splitOk && `Visitors are splitting ${r.data.split.map((x) => `${x}%`).join(" / ")} instead of ${r.test.weights.map((x) => `${x}%`).join(" / ")}.`,
@@ -187,6 +190,7 @@ export default function Results() {
         <div className="zr-meta">
           <span className="zr-status">{status}</span>
           {r.test.startedAt && <span>{r.test.status === "ended" ? `Ran ${r.test.day} days from ${at(r.test.startedAt)}` : r.test.day <= r.test.minDays ? `Day ${r.test.day} of at least ${r.test.minDays}` : `Day ${r.test.day}`}</span>}
+          {r.test.orderCap && !r.test.capReached && filtersOff && <span>{`${count(t.orders)} of ${count(r.test.orderCap)} orders on the test offer`}</span>}
           <span>
             Updated {at(r.generatedAt)}, {zone} time
           </span>

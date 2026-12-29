@@ -24,6 +24,9 @@ export interface ExperimentInput {
   code?: string | null;
   sampleSizePerArm?: number | null;
   minDays?: number | null;
+  // Product page tests: end at this many orders on a test offer; warn when one does this % worse
+  orderCap?: number | null;
+  alertPercent?: number | null;
   variants: VariantInput[];
 }
 

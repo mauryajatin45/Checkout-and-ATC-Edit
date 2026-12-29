@@ -182,6 +182,10 @@ export function startNextBoxWorker() {
     import("./metaSpend.server")
       .then((m) => m.processMetaSpend())
       .catch((err) => console.error("[MetaSpend] run failed:", err));
+    // Offer tests: order cap (ends the test) and the "doing worse" warning.
+    import("./offerGuard.server")
+      .then((m) => m.processOfferGuards())
+      .catch((err) => console.error("[OfferGuard] run failed:", err));
   }, MINUTE);
   globalThis.__nextBoxWorker.unref?.();
 }

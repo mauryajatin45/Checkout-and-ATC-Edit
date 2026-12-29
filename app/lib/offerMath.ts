@@ -202,3 +202,31 @@ export function offerVerdict(v: VerdictInput): { state: VerdictState; title: str
 export function breakEvenRate(controlPerVisitor: number, testPerBuyer: number) {
   return testPerBuyer > 0 && controlPerVisitor > 0 ? controlPerVisitor / testPerBuyer : null;
 }
+
+export interface AlertSide {
+  name: string;
+  orders: number;
+  visitors: number;
+  cpa: number | null; // null until ad spend is connected
+}
+/**
+ * Text of the warning when the test offer converts `limit` worse than the current one, or costs `limit` more per order.
+ * Both offers get visitors from the same ads, so without ad spend the CPA gap follows from the conversion gap.
+ */
+export function offerAlert(x: { limit: number; test: AlertSide; control: AlertSide }): string | null {
+  const { limit, test, control } = x;
+  if (!test.visitors || !control.visitors || !control.orders || !test.orders) return null;
+  const ct = test.orders / test.visitors;
+  const cc = control.orders / control.visitors;
+  const drop = 1 - ct / cc;
+  const real = test.cpa !== null && control.cpa !== null && control.cpa > 0;
+  const rise = real ? test.cpa! / control.cpa! - 1 : cc / ct - 1;
+  const eps = 1e-9;
+  if (drop < limit - eps && rise < limit - eps) return null;
+  const p = (n: number) => `${(n * 100).toFixed(2)}%`;
+  const conv = `"${test.name}" converts at ${p(ct)} against ${p(cc)} for "${control.name}" (${Math.abs(Math.round(drop * 100))}% ${drop >= 0 ? "lower" : "higher"}), after ${test.orders} orders.`;
+  const cost = real
+    ? ` CPA is $${test.cpa!.toFixed(2)} against $${control.cpa!.toFixed(2)} (${Math.abs(Math.round(rise * 100))}% ${rise >= 0 ? "higher" : "lower"}).`
+    : ` That makes its CPA about ${Math.round(rise * 100)}% higher (worked out from conversion, ad spend isn't connected).`;
+  return conv + cost;
+}
