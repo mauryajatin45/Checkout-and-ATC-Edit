@@ -422,6 +422,8 @@ model Experiment {
   // Pre-registered sample size per arm (buyers for post-purchase, visitors for PDP) and minimum runtime
   sampleSizePerArm Int?
   minDays        Int                 @default(14)
+  // Secret part of the private results link (/r/<token>). Null = link off.
+  shareToken     String?             @unique
   startedAt      DateTime?
   endedAt        DateTime?
   variants       ExperimentVariant[]
@@ -458,6 +460,8 @@ model ExperimentVisitor {
   device       String?
   returning    Boolean?
   campaign     String?
+  // utm_campaign of the visit that entered the test (first touch above can be an older ad): used to match ad spend
+  entryCampaign String?
   // First add to cart on the site after entering the test
   atcAt        DateTime?
   createdAt    DateTime @default(now())
@@ -571,6 +575,24 @@ model ExperimentSub {
   @@index([experimentId, variant])
 }
 
+// Meta ad spend per campaign per day (read-only copy from the Marketing API, refreshed hourly).
+model AdSpendDay {
+  id           String   @id @default(cuid())
+  shop         String
+  // Day in the ad account's time zone, "YYYY-MM-DD"
+  date         String
+  accountId    String
+  campaignId   String
+  campaignName String
+  spend        Float    @default(0)
+  clicks       Int      @default(0)
+  landingViews Int      @default(0)
+  updatedAt    DateTime @updatedAt
+
+  @@unique([shop, date, campaignId])
+  @@index([shop, date])
+}
+
 // Unit costs for contribution (per shop), entered once.
 model ExperimentCosts {
   id               String   @id @default(cuid())
@@ -601,6 +623,13 @@ model ExperimentCosts {
   autoCancelDelayMin Int    @default(30)
   // Secret for GET /api/report/daily (the 7 PM IST Slack update reads it)
   reportKey        String?
+  // Meta ad accounts whose spend is matched to test visitors (comma separated numbers). The access token is an
+  // environment variable (META_ADS_TOKEN), never stored here.
+  metaAccountIds   String?  @db.Text
+  // Time zone of those accounts ("America/New_York"): the dashboard's days follow it, so they match Ads Manager
+  metaTimezone     String?
+  metaSyncedAt     DateTime?
+  metaSyncError    String?  @db.Text
   updatedAt        DateTime @updatedAt
 }
 

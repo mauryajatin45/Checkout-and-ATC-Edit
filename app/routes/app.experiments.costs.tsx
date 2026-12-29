@@ -7,6 +7,7 @@ import { TitleBar } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
 import { randomBytes } from "node:crypto";
 import prisma from "../db.server";
+import { metaTokenReady, parseAccountIds, syncMetaSpend } from "../lib/metaSpend.server";
 import { backfillTestOrderCleanup, recentTestOrderCleanups } from "../lib/testOrderCleanup.server";
 
 const FIELDS = [
@@ -31,7 +32,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     c = await prisma.experimentCosts.upsert({ where: { shop: session.shop }, create: { shop: session.shop, reportKey }, update: { reportKey } });
   }
   const cleanups = await recentTestOrderCleanups(session.shop);
-  return json({ costs: c, cleanups });
+  return json({ costs: c, cleanups, metaReady: metaTokenReady() });
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
@@ -49,7 +50,17 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   data.autoCancelEmails = String(form.get("autoCancelEmails") || "").slice(0, 2000) || null;
   const delay = Math.round(Number(form.get("autoCancelDelayMin")));
   data.autoCancelDelayMin = Number.isFinite(delay) && delay >= 0 ? Math.min(delay, 1440) : 30;
+  const accounts = parseAccountIds(String(form.get("metaAccountIds") || "").slice(0, 1000));
+  const before = await prisma.experimentCosts.findUnique({ where: { shop: session.shop }, select: { metaAccountIds: true } });
+  const accountsChanged = accounts.join(",") !== parseAccountIds(before?.metaAccountIds).join(",");
+  data.metaAccountIds = accounts.join(", ") || null;
+  if (accountsChanged) Object.assign(data, { metaSyncedAt: null, metaSyncError: null });
   await prisma.experimentCosts.upsert({ where: { shop: session.shop }, create: { shop: session.shop, ...data }, update: data });
+  if (accountsChanged) {
+    // Spend from an account that was taken out no longer counts. A new one is read right away.
+    await prisma.adSpendDay.deleteMany({ where: { shop: session.shop, accountId: { notIn: accounts } } });
+    if (accounts.length && metaTokenReady()) await syncMetaSpend(session.shop).catch((err) => console.error("[MetaSpend] sync failed:", err));
+  }
   // Open orders from the auto-cancel emails in the last 7 days get queued too.
   const queued = data.autoCancelEmails
     ? await backfillTestOrderCleanup(session.shop).catch((err) => {
@@ -61,7 +72,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 };
 
 export default function Costs() {
-  const { costs, cleanups } = useLoaderData<typeof loader>();
+  const { costs, cleanups, metaReady } = useLoaderData<typeof loader>();
   const saved = useActionData<typeof action>();
   const submit = useSubmit();
   const busy = useNavigation().state !== "idle";
@@ -73,6 +84,7 @@ export default function Costs() {
   const [tags, setTags] = useState(costs?.internalTags || "test, internal");
   const [testIds, setTestIds] = useState((costs as any)?.freeTestCustomerIds || "");
   const [cancelEmails, setCancelEmails] = useState((costs as any)?.autoCancelEmails || "");
+  const [metaAccounts, setMetaAccounts] = useState((costs as any)?.metaAccountIds || "");
   const [cancelDelay, setCancelDelay] = useState(String((costs as any)?.autoCancelDelayMin ?? 30));
   useEffect(() => {
     if (saved?.ok) (window as any).shopify?.toast?.show?.("Saved");
@@ -85,6 +97,7 @@ export default function Costs() {
     fd.append("internalTags", tags);
     fd.append("freeTestCustomerIds", testIds);
     fd.append("autoCancelEmails", cancelEmails);
+    fd.append("metaAccountIds", metaAccounts);
     fd.append("autoCancelDelayMin", cancelDelay);
     submit(fd, { method: "post" });
   };
@@ -138,6 +151,33 @@ export default function Costs() {
                 helpText="Shopify customer ids (numbers, comma separated). Their upsells are charged $0, for test orders. Their orders should also be in the emails above so they stay out of the report."
                 autoComplete="off"
               />
+            </BlockStack>
+          </Card>
+        </Layout.Section>
+        <Layout.Section>
+          <Card>
+            <BlockStack gap="300">
+              <Text as="h2" variant="headingMd">Meta ad spend</Text>
+              <Text as="p" tone="subdued">
+                Read every hour and matched to each offer's visitors, for CPA on the shared results page. We only read spend; nothing in the ad account can be changed from here.
+              </Text>
+              <TextField
+                label="Ad account IDs"
+                value={metaAccounts}
+                onChange={setMetaAccounts}
+                placeholder="1234567890, 9876543210"
+                helpText="Comma separated. In Ads Manager, the number after act= in the address."
+                autoComplete="off"
+              />
+              <Text as="p" tone={(costs as any)?.metaSyncError || !metaReady ? "critical" : "subdued"}>
+                {!metaReady
+                  ? "Not connected: add META_ADS_TOKEN (a system user token with ads_read) to the server's environment."
+                  : (costs as any)?.metaSyncError
+                    ? (costs as any).metaSyncError
+                    : (costs as any)?.metaSyncedAt
+                      ? `Last read ${new Date((costs as any).metaSyncedAt).toLocaleString()}. Days follow ${(costs as any).metaTimezone || "the ad account's time zone"}.`
+                      : "Connected. Add the ad account IDs and save."}
+              </Text>
             </BlockStack>
           </Card>
         </Layout.Section>

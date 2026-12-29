@@ -21,7 +21,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     const funnels = store
       ? await prisma.postPurchaseFunnel.findMany({ where: { storeId: store.id }, include: { steps: { orderBy: { position: "asc" } } }, orderBy: { priority: "desc" } })
       : [];
-    const tests = await prisma.experiment.findMany({ where: { shop }, include: { variants: true } });
+    const tests = (await prisma.experiment.findMany({ where: { shop }, include: { variants: true } })).map((t) => ({ ...t, shareToken: undefined }));
     return json({ funnels, tests }, { headers: { "Cache-Control": "no-store" } });
   }
   if (url.searchParams.get("detail") === "health") return json(await healthDetail(shop), { headers: { "Cache-Control": "no-store" } });

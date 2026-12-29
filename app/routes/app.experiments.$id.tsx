@@ -29,6 +29,7 @@ import {
   getExperiment,
   publishConfig,
   setExperimentStatus,
+  setShareLink,
   updateExperiment,
   validateExperiment,
 } from "../models/experiments.server";
@@ -72,6 +73,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
       code: experiment.code || "",
       sampleSizePerArm: experiment.sampleSizePerArm,
       minDays: experiment.minDays,
+      shareUrl: experiment.shareToken ? `${String(process.env.SHOPIFY_APP_URL || "").replace(/\/+$/, "")}/r/${experiment.shareToken}` : null,
       startedAt: experiment.startedAt,
       endedAt: experiment.endedAt,
       variants: experiment.variants.map((v) => ({ key: v.key, name: v.name, weight: v.weight, funnelIds: parseJsonArray<string>(v.funnelIds) })),
@@ -102,6 +104,9 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
       await updateExperiment(session.shop, params.id!, data);
     } else if (intent === "status") {
       await setExperimentStatus(session.shop, params.id!, String(form.get("status")));
+    } else if (intent === "share") {
+      await setShareLink(session.shop, params.id!, form.get("on") === "1");
+      return json({ ok: true });
     } else if (intent === "delete") {
       await deleteExperiment(session.shop, params.id!);
       await publishConfig(session.shop, admin);
@@ -345,6 +350,39 @@ export default function ExperimentPage() {
 
         {current === "results" && (
           <BlockStack gap="400">
+            {e!.type === "pdp" && (
+              <Card>
+                <BlockStack gap="300">
+                  <Text as="h2" variant="headingMd">Results page to share</Text>
+                  <Text as="p" tone="subdued">
+                    Orders, ad spend and CPA for each offer, on its own page outside Shopify. Anyone with the link can read it. It shows totals only, no customer details.
+                  </Text>
+                  {(e as any).shareUrl && <TextField label="Link" labelHidden value={(e as any).shareUrl} readOnly autoComplete="off" />}
+                  <InlineStack gap="200">
+                    {(e as any).shareUrl ? (
+                      <>
+                        <Button
+                          variant="primary"
+                          onClick={() => {
+                            navigator.clipboard
+                              .writeText((e as any).shareUrl)
+                              .then(() => (window as any).shopify?.toast?.show?.("Link copied"))
+                              .catch(() => (window as any).shopify?.toast?.show?.("Select the link and copy it", { isError: true }));
+                          }}
+                        >
+                          Copy link
+                        </Button>
+                        <Button url={(e as any).shareUrl} target="_blank">Open</Button>
+                        <Button loading={busy} onClick={() => post({ intent: "share", on: "1" })}>Make a new link</Button>
+                        <Button loading={busy} tone="critical" onClick={() => post({ intent: "share", on: "0" })}>Turn off</Button>
+                      </>
+                    ) : (
+                      <Button variant="primary" loading={busy} onClick={() => post({ intent: "share", on: "1" })}>Create link</Button>
+                    )}
+                  </InlineStack>
+                </BlockStack>
+              </Card>
+            )}
             {verdict && (
               <Card>
                 <BlockStack gap="300">

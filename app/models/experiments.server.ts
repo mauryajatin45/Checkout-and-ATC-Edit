@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import prisma from "../db.server";
 import { unauthenticated } from "../shopify.server";
 import {
@@ -112,6 +113,14 @@ export async function updateExperiment(shop: string, id: string, data: Experimen
   });
 }
 
+/** Private results page (/r/<token>). A new link replaces the old one; switching it off makes the page a 404. */
+export async function setShareLink(shop: string, id: string, on: boolean) {
+  const existing = await getExperiment(shop, id);
+  if (!existing) throw new Error("Test not found");
+  if (on && existing.type !== "pdp") throw new Error("The results page is for product page tests.");
+  await prisma.experiment.update({ where: { id: existing.id }, data: { shareToken: on ? randomBytes(24).toString("base64url") : null } });
+}
+
 export async function setExperimentStatus(shop: string, id: string, status: string) {
   const existing = await getExperiment(shop, id);
   if (!existing) throw new Error("Test not found");
@@ -196,7 +205,7 @@ export async function recordVisit(
   visitorId: string,
   variant: string,
   page?: string | null,
-  extra: { device?: string; returning?: boolean; campaign?: string } = {},
+  extra: { device?: string; returning?: boolean; campaign?: string; entryCampaign?: string } = {},
 ) {
   const exp = await prisma.experiment.findFirst({ where: { shop, key: testKey, status: "running" }, include: variantsInclude });
   if (!exp) return false;
@@ -214,6 +223,7 @@ export async function recordVisit(
         device,
         returning: typeof extra.returning === "boolean" ? extra.returning : null,
         campaign: extra.campaign ? String(extra.campaign).slice(0, 80) : null,
+        entryCampaign: extra.entryCampaign ? String(extra.entryCampaign).slice(0, 80) : null,
       },
     })
     .catch(() => null); // unique: already counted
