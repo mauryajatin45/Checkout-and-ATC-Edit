@@ -317,7 +317,7 @@ export default function PostPurchaseIndex() {
                   <Button url={`https://admin.shopify.com/store/${storeHandle}/settings/checkout#post-purchase`} target="_blank">Open checkout settings</Button>
                 </InlineStack>
               <List>
-                <List.Item>Only live funnels are used. When several match an order, the highest priority wins.</List.Item>
+                <List.Item>Only live funnels are used. When several match an order, the highest priority wins. Priority 100 with &quot;includes these variants&quot; also wins over A/B tests.</List.Item>
                 <List.Item>Shopify shows the page only for online-store orders with a shipping address, $0.50 or more.</List.Item>
                 <List.Item>An offer is skipped if the order already contains that product (you can turn this off per offer).</List.Item>
                 <List.Item>Take rate = customers who took an offer ÷ customers who saw one. Each customer counts once. Revenue is what they were charged.</List.Item>
