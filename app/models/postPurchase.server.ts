@@ -291,6 +291,14 @@ export function funnelFits(
   return triggers.some((t) => products.has(t));
 }
 
+export const PINNED_PRIORITY = 100;
+
+/** True when the order has one of the funnel's "includes" variants (false when the funnel lists none). */
+export function hasIncludedVariant(f: { includeVariants: string | null }, lines: OrderLine[]) {
+  const ids = parseJsonArray<TriggerProduct>(f.includeVariants).map((v) => numericId(v.id));
+  return ids.length > 0 && lines.some((l) => !!l.variantId && ids.includes(numericId(l.variantId)));
+}
+
 /**
  * The funnel for an order.
  *
@@ -302,6 +310,20 @@ export function funnelFits(
 export async function matchFunnel(shopDomain: string, lines: OrderLine[], ctx: PurchaseContext = {}) {
   const store = await prisma.store.findUnique({ where: { shopDomain } });
   if (!store) return null;
+
+  // Priority 100 + "includes one of these variants" decides the order before any test does, so buyers of a tested
+  // offer (e.g. the $15 kids bags) only ever see what is set up for them: that offer when it fits, otherwise nothing.
+  const pinned = await prisma.postPurchaseFunnel.findMany({
+    where: { storeId: store.id, enabled: true, priority: PINNED_PRIORITY },
+    include: { steps: { orderBy: { position: "asc" } } },
+    orderBy: { updatedAt: "desc" },
+  });
+  const forOrder = pinned.filter((f) => hasIncludedVariant(f, lines));
+  if (forOrder.length) {
+    const f = forOrder.find((x) => x.steps.length && funnelFits(x, lines));
+    return f ? Object.assign(f, { ab: null as null | { testKey: string; testId: string; group: string; source: string } }) : null;
+  }
+
   const tests = await runningPostPurchaseTests(shopDomain);
   const testFunnelIds = new Set(tests.flatMap((t) => t.variants.flatMap((v) => v.funnels)));
 
