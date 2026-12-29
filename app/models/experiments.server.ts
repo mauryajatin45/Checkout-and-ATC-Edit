@@ -71,6 +71,8 @@ function experimentData(data: ExperimentInput) {
     code: data.code ? String(data.code).trim().toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 40) || null : null,
     sampleSizePerArm: Number(data.sampleSizePerArm) > 0 ? Math.round(Number(data.sampleSizePerArm)) : null,
     minDays: Math.min(365, Math.max(1, Math.round(Number(data.minDays) || 14))),
+    orderCap: data.type === "pdp" && Number(data.orderCap) > 0 ? Math.max(1, Math.round(Number(data.orderCap))) : null,
+    alertPercent: data.type === "pdp" && Number(data.alertPercent) > 0 ? Math.min(90, Math.max(1, Math.round(Number(data.alertPercent)))) : null,
   };
 }
 
@@ -107,7 +109,9 @@ export async function updateExperiment(shop: string, id: string, data: Experimen
     if (before !== after) throw new Error("Groups can't be added or removed after the test has started. End it and start a new one.");
   }
   await prisma.$transaction(async (tx) => {
-    await tx.experiment.update({ where: { id }, data: d });
+    // A new limit is a new warning.
+    const rearm = d.alertPercent !== existing.alertPercent ? { alertAt: null, alertText: null } : {};
+    await tx.experiment.update({ where: { id }, data: { ...d, ...rearm } });
     await tx.experimentVariant.deleteMany({ where: { experimentId: id } });
     await tx.experimentVariant.createMany({ data: rows.map((r) => ({ ...r, experimentId: id })) });
   });
@@ -147,6 +151,7 @@ export async function setExperimentStatus(shop: string, id: string, status: stri
       status,
       startedAt: status === "running" && !existing.startedAt ? new Date() : undefined,
       endedAt: status === "ended" ? new Date() : status === "running" ? null : undefined,
+      ...(status === "running" ? { capReachedAt: null, capPublishedAt: null } : {}),
     },
   });
 }

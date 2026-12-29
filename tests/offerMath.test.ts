@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allocateSpend, breakEvenRate, compare, offerVerdict, perVisitor } from "../app/lib/offerMath";
+import { allocateSpend, breakEvenRate, compare, offerAlert, offerVerdict, perVisitor } from "../app/lib/offerMath";
 import { mean, variance } from "../app/lib/stats";
 
 const spendRow = (o: Partial<Parameters<typeof allocateSpend>[0]["spend"][number]>) => ({ date: "2026-12-29", campaignId: "120001", campaignName: "Kids | Broad", spend: 100, landingViews: 100, ...o });
@@ -90,5 +90,28 @@ describe("offerVerdict", () => {
     expect(offerVerdict({ ...v, pBeat: 0.02 }).state).toBe("behind");
     expect(offerVerdict({ ...v, pBeat: 0.02, renewalReady: true }).state).toBe("loser");
     expect(offerVerdict({ ...v, pBeat: 0.6 }).state).toBe("even");
+  });
+});
+
+describe("offerAlert", () => {
+  const control = { name: "Current", orders: 250, visitors: 5000, cpa: null as number | null }; // 5%
+  const test = (orders: number, cpa: number | null = null) => ({ name: "New", orders, visitors: 2500, cpa });
+  it("stays quiet inside the limit", () => {
+    expect(offerAlert({ limit: 0.25, test: test(125), control })).toBeNull();
+    expect(offerAlert({ limit: 0.25, test: test(101), control })).toBeNull(); // 19% lower, CPA +24%
+  });
+  it("warns on CPA worked out from conversion when there is no ad spend", () => {
+    const a = offerAlert({ limit: 0.25, test: test(100), control }); // 20% lower = CPA +25%
+    expect(a).toContain("20% lower");
+    expect(a).toContain("25% higher");
+    expect(a).toContain("isn't connected");
+  });
+  it("uses real CPA when both sides have it", () => {
+    expect(offerAlert({ limit: 0.25, test: test(125, 60), control: { ...control, cpa: 40 } })).toContain("$60.00 against $40.00 (50% higher)");
+    expect(offerAlert({ limit: 0.25, test: test(125, 44), control: { ...control, cpa: 40 } })).toBeNull();
+  });
+  it("never divides by zero", () => {
+    expect(offerAlert({ limit: 0.25, test: test(0), control })).toBeNull();
+    expect(offerAlert({ limit: 0.25, test: test(100), control: { ...control, visitors: 0 } })).toBeNull();
   });
 });

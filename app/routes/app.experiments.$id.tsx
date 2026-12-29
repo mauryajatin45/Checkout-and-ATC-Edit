@@ -73,6 +73,10 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
       code: experiment.code || "",
       sampleSizePerArm: experiment.sampleSizePerArm,
       minDays: experiment.minDays,
+      orderCap: experiment.orderCap,
+      alertPercent: experiment.alertPercent,
+      alertText: experiment.alertText,
+      capReachedAt: experiment.capReachedAt,
       shareUrl: experiment.shareToken ? `${String(process.env.SHOPIFY_APP_URL || "").replace(/\/+$/, "")}/r/${experiment.shareToken}` : null,
       startedAt: experiment.startedAt,
       endedAt: experiment.endedAt,
@@ -140,6 +144,8 @@ export default function ExperimentPage() {
   const [code, setCode] = useState((e as any)?.code || "");
   const [sampleSize, setSampleSize] = useState(String((e as any)?.sampleSizePerArm ?? ""));
   const [minDays, setMinDays] = useState(String((e as any)?.minDays ?? 14));
+  const [orderCap, setOrderCap] = useState(String((e as any)?.orderCap ?? ""));
+  const [alertPercent, setAlertPercent] = useState(String((e as any)?.alertPercent ?? ""));
   const [variants, setVariants] = useState<VariantInput[]>(
     e?.variants || [
       { key: "A", name: "Control", weight: 50, funnelIds: [] },
@@ -171,6 +177,8 @@ export default function ExperimentPage() {
         code,
         sampleSizePerArm: Number(sampleSize) || null,
         minDays: Number(minDays) || 14,
+        orderCap: Number(orderCap) || null,
+        alertPercent: Number(alertPercent) || null,
         variants,
       }),
     });
@@ -259,6 +267,12 @@ export default function ExperimentPage() {
                   <TextField label="Sample size per arm" type="number" value={sampleSize} onChange={setSampleSize} helpText="Pre-registered N (buyers for post-purchase). Empty = estimated from live data." autoComplete="off" />
                   <TextField label="Minimum days" type="number" value={minDays} onChange={setMinDays} autoComplete="off" />
                 </InlineStack>
+                {type === "pdp" && (
+                  <InlineGrid columns={2} gap="300">
+                    <TextField label="Stop at" type="number" suffix="orders" value={orderCap} onChange={setOrderCap} helpText="When a test offer gets this many orders the test ends by itself and everyone sees the current offer. Empty = no cap." autoComplete="off" />
+                    <TextField label="Warn when worse by" type="number" suffix="%" value={alertPercent} onChange={setAlertPercent} helpText="Conversion lower or CPA higher than the current offer, checked after 100 orders on the test offer. It only warns; it never stops the test." autoComplete="off" />
+                  </InlineGrid>
+                )}
                 <TextField label="Notes" value={notes} onChange={setNotes} multiline={3} autoComplete="off" />
               </BlockStack>
             </Card>
@@ -339,6 +353,8 @@ export default function ExperimentPage() {
       <BlockStack gap="400">
         {actionData?.error && <Banner tone="critical">{actionData.error}</Banner>}
         {actionData?.warning && <Banner tone="warning">{actionData.warning}</Banner>}
+        {(e as any)?.alertText && <Banner tone="warning" title="The test offer is doing worse">{(e as any).alertText}</Banner>}
+        {(e as any)?.capReachedAt && <Banner tone="info">{`The test ended by itself at its cap of ${(e as any).orderCap} orders. Everyone sees the current offer.`}</Banner>}
         {type === "post_purchase" && !data.rechargeReady && (
           <Banner tone="warning">Recharge isn't connected on the server (RECHARGE_API_TOKEN), so accepted 3-month boxes will wait until it is.</Banner>
         )}
