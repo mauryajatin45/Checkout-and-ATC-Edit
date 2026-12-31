@@ -177,3 +177,23 @@ body { margin: 0; background: var(--bg); color: var(--ink); }
   .zr td .d-sm.bad { color: var(--bad); }
 }
 @media (prefers-reduced-motion: reduce) { .zr .busy { transition: none; } }
+
+/* After-checkout test: three or four groups side by side */
+.zr-tile3 .hint { font-size: 13px; margin-top: 2px; }
+.zr-tile3 .rows { gap: 12px; }
+.zr-tile3 .row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 8px; align-items: baseline; }
+.zr-tile3 .row .lab { grid-column: 2 / -1; }
+.zr-tile3 .row .v { grid-column: 2; text-align: left; }
+.zr-tile3 .row .zr-delta { grid-column: 3; margin: 0; padding: 0; border: 0; font-size: 13px; }
+.zr-odds.many .one { margin-top: 18px; }
+.zr-odds.many .one .who { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
+.zr-odds.many .track { margin: 10px 0 8px; }
+.zr-odds.many .one p { font-size: 13px; }
+.zr td small.dt.good { color: var(--good); }
+.zr td small.dt.bad { color: var(--bad); }
+@media (max-width: 720px) {
+  .zr3 .zr-scroll table { table-layout: fixed; width: 100%; }
+  .zr3 th, .zr3 td { padding-left: 8px; font-size: 13px; white-space: normal; overflow-wrap: anywhere; }
+  .zr3 thead th { font-size: 12px; line-height: 1.3; }
+  .zr3 td small, .zr3 th small { font-size: 11.5px; }
+}
