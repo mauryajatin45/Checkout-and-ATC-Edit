@@ -108,6 +108,34 @@ export interface ReportFilters {
 }
 const PERIOD_HOURS: Record<string, number> = { "24h": 24, "7d": 168, "30d": 720 };
 
+/**
+ * Visitors of a test, counted by the database: a busy test has hundreds of thousands, and loading them one by one
+ * used up the server's memory.
+ */
+async function visitorCounts(experimentId: string, from?: Date) {
+  const rows = await prisma.experimentVisitor.groupBy({
+    by: ["variant", "device", "returning", "campaign", "page"],
+    where: { experimentId, ...(from ? { createdAt: { gte: from } } : {}) },
+    _count: { _all: true, atcAt: true },
+  });
+  return rows.map((v) => ({ variant: v.variant, device: v.device, returning: v.returning, campaign: v.campaign, page: v.page, n: v._count._all, atc: v._count.atcAt }));
+}
+
+/** The visitors behind these orders only. */
+async function visitorsOfOrders(experimentId: string, orders: Array<{ visitorId: string | null }>) {
+  const ids = [...new Set(orders.map((o) => o.visitorId).filter((x): x is string => !!x))];
+  const out: Array<{ visitorId: string; variant: string; device: string | null; returning: boolean | null; campaign: string | null; page: string | null }> = [];
+  for (let i = 0; i < ids.length; i += 5000) {
+    out.push(
+      ...(await prisma.experimentVisitor.findMany({
+        where: { experimentId, visitorId: { in: ids.slice(i, i + 5000) } },
+        select: { visitorId: true, variant: true, device: true, returning: true, campaign: true, page: true },
+      })),
+    );
+  }
+  return out;
+}
+
 export async function contributionReport(shop: string, experimentId: string, filters: ReportFilters = {}) {
   const filtered = (!!filters.period && filters.period !== "all" && !!PERIOD_HOURS[filters.period]) || !!filters.segment;
   const exp = await prisma.experiment.findFirst({ where: { id: experimentId, shop }, include: { variants: { orderBy: { position: "asc" } } } });
@@ -121,12 +149,9 @@ export async function contributionReport(shop: string, experimentId: string, fil
   const testStart = exp.startedAt || exp.createdAt;
   const periodFrom =
     filters.period && PERIOD_HOURS[filters.period] ? new Date(Math.max(testStart.getTime(), now - PERIOD_HOURS[filters.period] * 3600000)) : testStart;
-  const [ordersAll, visitorsAll, subs, checkouts, surveys] = await Promise.all([
+  const [ordersAll, periodVisitors, subs, checkouts, surveys] = await Promise.all([
     prisma.experimentOrder.findMany({ where: { experimentId: exp.id } }),
-    prisma.experimentVisitor.findMany({
-      where: { experimentId: exp.id },
-      select: { visitorId: true, variant: true, device: true, returning: true, campaign: true, atcAt: true, createdAt: true, page: true },
-    }),
+    visitorCounts(exp.id, periodFrom),
     prisma.experimentSub.findMany({ where: { experimentId: exp.id, tagStatus: "tagged" } }),
     prisma.experimentCheckout.findMany({ where: { shop, ab: { contains: `${exp.key}:` }, createdAt: { gte: periodFrom } }, select: { ab: true } }),
     prisma.surveyResponse.findMany({ where: { shop, ab: { contains: `${exp.key}:` }, createdAt: { gte: periodFrom } }, select: { ab: true } }),
@@ -134,7 +159,7 @@ export async function contributionReport(shop: string, experimentId: string, fil
   // Filters: period on order / visit dates, segment on the visitor (device, new/returning, campaign) or the order (language).
   const [segDim, ...segRest] = String(filters.segment || "").split(":");
   const segVal = segRest.join(":");
-  const visitorOf = new Map(visitorsAll.map((v) => [v.visitorId, v]));
+  const visitorOf = new Map((await visitorsOfOrders(exp.id, ordersAll.filter((o) => o.kind === "first"))).map((v) => [v.visitorId, v]));
   const visitorSeg = (v: { device: string | null; returning: boolean | null; campaign: string | null; page: string | null } | undefined, lang?: string | null) => {
     if (!filters.segment) return true;
     if (segDim === "lang") return (lang ?? (/gomitas|ninos|niños/i.test(v?.page || "") ? "es" : "en")) === segVal;
@@ -144,7 +169,7 @@ export async function contributionReport(shop: string, experimentId: string, fil
     if (segDim === "campaign") return (v.campaign || "(none)") === segVal;
     return true;
   };
-  const visitors = visitorsAll.filter((v) => v.createdAt >= periodFrom && visitorSeg(v));
+  const visitors = periodVisitors.filter((v) => visitorSeg(v));
   const firstIds = new Set(
     ordersAll
       .filter((o) => o.kind === "first" && o.createdAt >= periodFrom && visitorSeg(visitorOf.get(o.visitorId || ""), o.lang === "es" ? "es" : "en"))
@@ -193,7 +218,7 @@ export async function contributionReport(shop: string, experimentId: string, fil
     valuesByWindow[w] = Object.fromEntries(Object.entries(raw).map(([a, xs]) => [a, xs.map((x) => Math.min(x, cap))]));
   }
 
-  const visitorsByArm = Object.fromEntries(arms.map((a) => [a, visitors.filter((v) => v.variant === a).length]));
+  const visitorsByArm = Object.fromEntries(arms.map((a) => [a, visitors.reduce((x, v) => x + (v.variant === a ? v.n : 0), 0)]));
   const buyersByArm = Object.fromEntries(arms.map((a) => [a, firsts.filter((o) => o.variant === a).length]));
 
   const scorecard = arms.map((a) => {
@@ -276,8 +301,8 @@ export async function contributionReport(shop: string, experimentId: string, fil
     return {
       arm: a,
       steps: [
-        { step: "Visitors", count: vs.length },
-        { step: "Added to cart", count: vs.filter((v) => v.atcAt).length },
+        { step: "Visitors", count: vs.reduce((x, v) => x + v.n, 0) },
+        { step: "Added to cart", count: vs.reduce((x, v) => x + v.atc, 0) },
         { step: "Checkouts", count: checkouts.filter((c) => c.ab.split("|").includes(`${exp.key}:${a}`)).length },
         { step: "Orders", count: os.length },
         { step: "Post-purchase page loaded (exposure)", count: stepCount(a, 1, "view") },
@@ -358,7 +383,7 @@ export async function contributionReport(shop: string, experimentId: string, fil
   ];
 
   // Cuts (learning only): day-0 contribution per buyer and buyers, by dimension.
-  const visitorById = new Map(visitors.map((v) => [v.visitorId, v]));
+  const visitorById = visitorOf;
   const dims: Record<string, (o: OrderRow) => string> = {
     Language: (o) => (o.lang === "es" ? "Spanish" : "English"),
     Device: (o) => visitorById.get(o.visitorId || "")?.device || "unknown",
@@ -517,11 +542,12 @@ export async function contributionReport(shop: string, experimentId: string, fil
 
   // The ship / kill call and the sample always use the whole test (pre-registered), never a filtered slice.
   const full: any = filtered ? await contributionReport(shop, experimentId) : null;
+  const everyone = filtered ? await visitorCounts(exp.id) : periodVisitors;
   const segments = {
-    device: [...new Set(visitorsAll.map((v) => v.device || "unknown"))],
+    device: [...new Set(everyone.map((v) => v.device || "unknown"))],
     returning: ["new", "returning"],
     lang: ["en", "es"],
-    campaign: [...new Set(visitorsAll.map((v) => v.campaign || "(none)"))].slice(0, 20),
+    campaign: [...new Set(everyone.map((v) => v.campaign || "(none)"))].slice(0, 20),
   };
   return {
     filters: { period: filters.period || "all", segment: filters.segment || null, from: periodFrom.toISOString(), applied: filtered },
@@ -549,10 +575,8 @@ export async function contributionCsv(shop: string, experimentId: string, filter
   if (!exp) return "";
   const costsRow = await getCosts(shop);
   const costs: Costs = costsRow || NO_COSTS;
-  const [orders, visitors] = await Promise.all([
-    prisma.experimentOrder.findMany({ where: { experimentId: exp.id }, orderBy: { createdAt: "asc" } }),
-    prisma.experimentVisitor.findMany({ where: { experimentId: exp.id } }),
-  ]);
+  const orders = await prisma.experimentOrder.findMany({ where: { experimentId: exp.id }, orderBy: { createdAt: "asc" } });
+  const visitors = await visitorsOfOrders(exp.id, orders);
   // Same filters as the report: keep the first orders (and their renewals) in the period / segment.
   if ((filters.period && PERIOD_HOURS[filters.period]) || filters.segment) {
     const r: any = await contributionReport(shop, experimentId, filters);
