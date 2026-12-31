@@ -1,4 +1,5 @@
 import prisma from "../db.server";
+import { unpaidRemoved } from "./declinedUpsells";
 import { AB_ATTRIBUTE, parseAb } from "./experiments.shared";
 
 /*
@@ -67,16 +68,20 @@ export function snapshot(payload: any) {
   const items = countItems(payload?.line_items || []);
   const tags = String(payload?.tags || "");
   const gateways = (payload?.payment_gateway_names || []).join(" ");
+  const refunded = refundedAmount(payload);
+  // A declined post-purchase charge stays in total_price: it was never paid, so it isn't revenue.
+  const unpaid = unpaidRemoved(payload?.total_price, payload?.current_total_price, refunded);
+  const total = Math.round((num(payload?.total_price) - unpaid) * 100) / 100;
   return {
     subscription:
       /subscription/i.test(tags) ||
       (payload?.line_items || []).some((li: any) => (li.properties || []).some((p: any) => /shipping_interval|_zv_test/i.test(String(p?.name || "")))),
     installments: /installment/i.test(gateways),
-    total: num(payload?.total_price),
-    netRevenue: Math.round((num(payload?.total_price) - num(payload?.total_tax)) * 100) / 100,
-    refunded: refundedAmount(payload),
+    total,
+    netRevenue: Math.max(0, Math.round((total - num(payload?.total_tax)) * 100) / 100),
+    refunded,
     currency: payload?.currency || null,
-    grossSales: num(payload?.total_line_items_price),
+    grossSales: Math.max(0, Math.round((num(payload?.total_line_items_price) - unpaid) * 100) / 100),
     discounts: num(payload?.total_discounts),
     shippingCharged: Math.round(
       ((payload?.shipping_lines || []) as any[]).reduce((x, l) => x + num(l?.discounted_price ?? l?.price), 0) * 100,
@@ -86,7 +91,7 @@ export function snapshot(payload: any) {
     discountCodes: ((payload?.discount_codes || []) as any[]).map((d) => d?.code).filter(Boolean).join(", ").slice(0, 500) || null,
     country: payload?.shipping_address?.country_code || null,
     region: payload?.shipping_address?.province_code || null,
-    snapVersion: 2,
+    snapVersion: 3,
     ...items,
   };
 }
@@ -316,9 +321,12 @@ export async function recordTestDispute(shop: string, payload: any) {
   }
 }
 
-/** Minute tick: fill the P&L detail on test orders recorded before it existed (snapVersion < 2), from Shopify. */
+/**
+ * Minute tick: fill the P&L detail on test orders recorded before it existed (snapVersion 0), and take declined
+ * post-purchase charges out of orders saved before that was handled (snapVersion 2 with a decline), from Shopify.
+ */
 export async function backfillOrderPnl(limit = 20) {
-  const rows = await prisma.experimentOrder.findMany({ where: { snapVersion: 0 }, take: limit, orderBy: { createdAt: "desc" } });
+  const rows = await prisma.experimentOrder.findMany({ where: { OR: [{ snapVersion: 0 }, { snapVersion: 2, upsellDeclines: { gt: 0 } }] }, take: limit, orderBy: { createdAt: "desc" } });
   if (!rows.length) return 0;
   const { unauthenticated } = await import("../shopify.server");
   let n = 0;
@@ -328,6 +336,9 @@ export async function backfillOrderPnl(limit = 20) {
       const res = await admin.graphql(
         `#graphql
         query($id: ID!) { order(id: $id) {
+          totalPriceSet { shopMoney { amount } }
+          currentTotalPriceSet { shopMoney { amount } }
+          totalRefundedSet { shopMoney { amount } }
           totalDiscountsSet { shopMoney { amount } }
           totalShippingPriceSet { shopMoney { amount } }
           totalTaxSet { shopMoney { amount } }
@@ -339,9 +350,14 @@ export async function backfillOrderPnl(limit = 20) {
         { variables: { id: `gid://shopify/Order/${r.orderId}` } },
       );
       const o = (await res.json())?.data?.order;
+      const unpaid = o
+        ? unpaidRemoved(o.totalPriceSet?.shopMoney?.amount, o.currentTotalPriceSet?.shopMoney?.amount, num(o.totalRefundedSet?.shopMoney?.amount))
+        : 0;
+      const total = Math.round((num(o?.totalPriceSet?.shopMoney?.amount) - unpaid) * 100) / 100;
       const data = o
         ? {
-            grossSales: Math.round((o.lineItems?.nodes || []).reduce((x: number, l: any) => x + num(l.originalTotalSet?.shopMoney?.amount), 0) * 100) / 100,
+            ...(unpaid ? { total, netRevenue: Math.max(0, Math.round((total - num(o.totalTaxSet?.shopMoney?.amount)) * 100) / 100) } : {}),
+            grossSales: Math.max(0, Math.round(((o.lineItems?.nodes || []).reduce((x: number, l: any) => x + num(l.originalTotalSet?.shopMoney?.amount), 0) - unpaid) * 100) / 100),
             discounts: num(o.totalDiscountsSet?.shopMoney?.amount),
             shippingCharged: num(o.totalShippingPriceSet?.shopMoney?.amount),
             tax: num(o.totalTaxSet?.shopMoney?.amount),
@@ -349,9 +365,9 @@ export async function backfillOrderPnl(limit = 20) {
             discountCodes: (o.discountCodes || []).join(", ").slice(0, 500) || null,
             country: o.shippingAddress?.countryCodeV2 || null,
             region: o.shippingAddress?.provinceCode || null,
-            snapVersion: 2,
+            snapVersion: 3,
           }
-        : { snapVersion: 2 };
+        : { snapVersion: 3 };
       await prisma.experimentOrder.update({ where: { id: r.id }, data });
       n++;
     } catch (err) {

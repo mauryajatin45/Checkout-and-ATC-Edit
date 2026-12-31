@@ -1,5 +1,6 @@
 import prisma from "../db.server";
 import { type Costs, costsConfigured, getCosts, orderContribution } from "./contribution.server";
+import { paidOffers } from "./declinedUpsells";
 import { type PageFilter, type Period, tzOffset } from "./offerReport.server";
 import { parseJsonArray } from "./postPurchase.shared";
 import { mean, quantile, requiredN, srmPValue, variance, welch } from "./stats";
@@ -11,7 +12,8 @@ import { upsellVerdict } from "./upsellVerdict";
  *
  * - Every order in a group counts, whether or not the buyer saw the offer page (Shopify skips it for Apple Pay and
  *   others). Wallets are spread evenly over the groups, so this keeps the comparison fair.
- * - Shown / taken come from the offer page itself, matched to the order by its checkout token.
+ * - Shown / taken come from the offer page itself, matched to the order by its checkout token. An accepted offer whose
+ *   charge the bank declined doesn't count as taken.
  * - Orders in the test group of a product page test are left out: those buyers can get a different after-checkout offer.
  * - Profit = net revenue (add-ons included) - refunds - chargebacks - product, shipping and fees.
  */
@@ -135,7 +137,10 @@ async function build(exp: Exp, filters: { period: Period; page: PageFilter }) {
     if (e.type === "accept") s.taken.set(name, Math.max(s.taken.get(name) || 0, e.revenue || 0));
     seenBy.set(k, s);
   }
-  const seen = (o: Row) => (o.checkoutToken ? seenBy.get(`${o.variant}|${o.checkoutToken}`) : undefined);
+  const seen = (o: Row): Seen | undefined => {
+    const s = o.checkoutToken ? seenBy.get(`${o.variant}|${o.checkoutToken}`) : undefined;
+    return s && o.upsellDeclines ? { shown: s.shown, taken: paidOffers(s.taken, o) } : s;
+  };
   const upsellOf = (o: Row) => [...(seen(o)?.taken.values() || [])].reduce((x, y) => x + y, 0) + kids(o, "addon").reduce((x, a) => x + a.netRevenue, 0);
   const tookAny = (o: Row) => !!seen(o)?.taken.size || cardOf.get(o.orderId)?.status === "ordered" || kids(o, "addon").length > 0;
 
