@@ -12,19 +12,23 @@ export function unpaidRemoved(total: unknown, currentTotal: unknown, refunded: n
 }
 
 /**
- * The accepted offers that were really paid. `charges` counts the first payment plus each paid offer; `adultBags` is
- * what is still on the order, so it tells which one was declined when a buyer took two offers.
+ * The accepted offers that were really paid. `upsellDeclines` matches Shopify's failed charges; `charges` doesn't (it can
+ * also count the first payment's capture), so it isn't used. What is still on the order tells the rest:
+ * - adult gummies: paid if there are adult bags left on it;
+ * - 3-month box: paid if the order's paid total covers the box plus a first bag (a second try can go through);
+ * - anything else: declined, when a decline is left that isn't explained by the adult gummies.
  */
-export function paidOffers(taken: Map<string, number>, o: { upsellDeclines: number; charges: number; adultBags: number }) {
+const FIRST_BAG = 15;
+export function paidOffers(taken: Map<string, number>, o: { upsellDeclines: number; adultBags: number; total: number }) {
   if (!o.upsellDeclines || !taken.size) return taken;
-  let drop = taken.size - Math.max(0, o.charges - 1);
-  if (drop <= 0) return taken;
   const paid = new Map(taken);
-  const remove = (name: string) => {
-    if (drop > 0 && paid.delete(name)) drop--;
-  };
-  if (!o.adultBags) remove("Adult gummies");
-  for (const name of [...paid.keys()]) if (name !== "Adult gummies") remove(name);
-  remove("Adult gummies");
+  let left = o.upsellDeclines;
+  if (!o.adultBags && paid.delete("Adult gummies")) left--;
+  for (const [name, revenue] of [...paid]) {
+    if (left <= 0) break;
+    if (name === "Adult gummies" || (name === "3-month box" && o.total >= revenue + FIRST_BAG)) continue;
+    paid.delete(name);
+    left--;
+  }
   return paid;
 }

@@ -11,12 +11,15 @@ test("only money that was never paid is taken off", () => {
 
 test("a declined offer isn't taken", () => {
   const keys = (m: Map<string, number>, o: any) => [...paidOffers(m, o).keys()];
-  const box = new Map([["3-month box", 49.99]]);
+  const box = (r: number) => new Map([["3-month box", r]]);
   const two = new Map([["3-month box", 59.99], ["Adult gummies", 17.99]]);
-  expect(keys(box, { upsellDeclines: 1, charges: 1, adultBags: 0 })).toEqual([]);
-  expect(keys(box, { upsellDeclines: 1, charges: 2, adultBags: 0 })).toEqual(["3-month box"]); // paid on a second try
-  expect(keys(two, { upsellDeclines: 1, charges: 2, adultBags: 1 })).toEqual(["Adult gummies"]); // #77586
-  expect(keys(two, { upsellDeclines: 1, charges: 2, adultBags: 0 })).toEqual(["3-month box"]);
-  expect(keys(two, { upsellDeclines: 2, charges: 1, adultBags: 0 })).toEqual([]);
-  expect(keys(two, { upsellDeclines: 0, charges: 1, adultBags: 0 })).toEqual(["3-month box", "Adult gummies"]);
+  expect(keys(box(49.99), { upsellDeclines: 1, adultBags: 0, total: 24.95 })).toEqual([]); // #78039
+  expect(keys(box(99.97), { upsellDeclines: 1, adultBags: 0, total: 40 })).toEqual([]); // #79533
+  expect(keys(box(49.99), { upsellDeclines: 2, adultBags: 0, total: 24.95 })).toEqual([]); // #77146, tried twice
+  expect(keys(box(49.99), { upsellDeclines: 1, adultBags: 0, total: 74.94 })).toEqual(["3-month box"]); // second try paid
+  expect(keys(two, { upsellDeclines: 1, adultBags: 1, total: 46.93 })).toEqual(["Adult gummies"]); // #77586
+  expect(keys(two, { upsellDeclines: 1, adultBags: 0, total: 84.94 })).toEqual(["3-month box"]);
+  expect(keys(two, { upsellDeclines: 2, adultBags: 0, total: 24.95 })).toEqual([]);
+  expect(keys(new Map([["Extra kids bags", 14.99]]), { upsellDeclines: 1, adultBags: 0, total: 52.49 })).toEqual([]);
+  expect(keys(two, { upsellDeclines: 0, adultBags: 0, total: 24.95 })).toEqual(["3-month box", "Adult gummies"]);
 });
