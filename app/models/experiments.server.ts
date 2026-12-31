@@ -121,7 +121,6 @@ export async function updateExperiment(shop: string, id: string, data: Experimen
 export async function setShareLink(shop: string, id: string, on: boolean) {
   const existing = await getExperiment(shop, id);
   if (!existing) throw new Error("Test not found");
-  if (on && existing.type !== "pdp") throw new Error("The results page is for product page tests.");
   await prisma.experiment.update({ where: { id: existing.id }, data: { shareToken: on ? randomBytes(24).toString("base64url") : null } });
 }
 

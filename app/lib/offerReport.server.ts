@@ -28,7 +28,7 @@ export const PERIODS: Period[] = ["all", "7d", "yesterday", "today"];
 const r2 = (x: number) => Math.round(x * 100) / 100;
 const div = (a: number, b: number) => (b ? a / b : null);
 
-function tzOffset(ms: number, timeZone: string) {
+export function tzOffset(ms: number, timeZone: string) {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" })
       .formatToParts(new Date(ms))
@@ -37,7 +37,7 @@ function tzOffset(ms: number, timeZone: string) {
   return Math.round((Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second) - Math.floor(ms / 1000) * 1000) / MIN);
 }
 
-const isEs = (page?: string | null) => /gomitas|ninos|niños/i.test(page || "");
+export const isEs = (page?: string | null) => /gomitas|ninos|niños/i.test(page || "");
 
 const cache = new Map<string, { at: number; data: any }>();
 const CACHE_MS = 60000;
@@ -322,6 +322,7 @@ async function build(exp: Exp, filters: { period: Period; page: PageFilter }) {
   const t0 = offers.find((o) => o.key === challenger)!;
 
   return {
+    kind: "offer" as const,
     test: {
       name: exp.name,
       status: exp.status,

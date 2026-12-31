@@ -366,12 +366,12 @@ export default function ExperimentPage() {
 
         {current === "results" && (
           <BlockStack gap="400">
-            {e!.type === "pdp" && (
+            {e && (
               <Card>
                 <BlockStack gap="300">
                   <Text as="h2" variant="headingMd">Results page to share</Text>
                   <Text as="p" tone="subdued">
-                    Orders, ad spend and CPA for each offer, on its own page outside Shopify. Anyone with the link can read it. It shows totals only, no customer details.
+                    {e!.type === "pdp" ? "Orders, ad spend and CPA for each offer" : "Take rate, extra revenue and profit for each group"}, on its own page outside Shopify. Anyone with the link can read it. It shows totals only, no customer details.
                   </Text>
                   {(e as any).shareUrl && <TextField label="Link" labelHidden value={(e as any).shareUrl} readOnly autoComplete="off" />}
                   <InlineStack gap="200">

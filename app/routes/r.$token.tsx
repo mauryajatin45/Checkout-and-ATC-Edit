@@ -4,10 +4,13 @@ import { json } from "@remix-run/node";
 import { Link, isRouteErrorResponse, useLoaderData, useNavigation, useRevalidator, useRouteError } from "@remix-run/react";
 import resultsStyles from "../styles/results.css?url";
 import { DailyChart, dayLabel } from "../components/results/DailyChart";
+import { COLORS, count, diffText, money, money0, pct } from "../components/results/format";
+import { UpsellResults } from "../components/results/UpsellResults";
 import { offerReport, type PageFilter, type Period } from "../lib/offerReport.server";
+import { upsellReport } from "../lib/upsellReport.server";
 
 /*
- * Private results page for one offer test: /r/<token>. No Shopify login; whoever has the link can read it, so it holds
+ * Private results page for one test (product page offers, or after-checkout offers): /r/<token>. No Shopify login; whoever has the link can read it, so it holds
  * totals only (no customer data). The link is made and switched off in A/B Tests -> the test.
  */
 
@@ -35,28 +38,14 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   const q = new URL(request.url).searchParams;
   const period = PERIOD_LABELS.find(([k]) => k === q.get("period"))?.[0] || "all";
   const page = PAGE_LABELS.find(([k]) => k === q.get("page"))?.[0] || "all";
-  const report = await offerReport(String(params.token || ""), { period, page });
+  const token = String(params.token || "");
+  const report = (await offerReport(token, { period, page })) || (await upsellReport(token, { period, page }));
   if (!report) throw new Response("Not found", { status: 404, headers: HEADERS });
   return json(report, { headers: HEADERS });
 };
 
-const money = (n: number) => `${n < 0 ? "−" : ""}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const money0 = (n: number) => `${n < 0 ? "−" : ""}$${Math.round(Math.abs(n)).toLocaleString("en-US")}`;
-const count = (n: number) => n.toLocaleString("en-US");
-const pct = (n: number, d = 2) => `${(n * 100).toFixed(d)}%`;
-const COLORS = ["var(--a)", "var(--b)", "var(--c)", "var(--d)"];
-
-type Report = ReturnType<typeof useLoaderData<typeof loader>>;
+type Report = Exclude<ReturnType<typeof useLoaderData<typeof loader>>, { kind: "upsell" }>;
 type Offer = Report["offers"][number];
-
-/** "12% lower than Current offer" with the direction that's better for the business. */
-function diffText(t: number | null, c: number | null, better: "up" | "down" | null) {
-  if (t === null || c === null || !c) return null;
-  const d = (t - c) / Math.abs(c);
-  const tone = Math.abs(d) < 0.005 || !better ? "none" : d > 0 === (better === "up") ? "good" : "bad";
-  const text = Math.abs(d) < 0.005 ? "Same" : `${d > 0 ? "▲" : "▼"} ${Math.abs(d * 100).toFixed(Math.abs(d) < 0.1 ? 1 : 0)}%`;
-  return { tone, text, dir: Math.abs(d) < 0.005 ? "" : d > 0 ? "higher" : "lower" };
-}
 
 function Tile({ title, offers, color, value, better, challenger, control, note }: {
   title: string;
@@ -99,6 +88,10 @@ type Metric = keyof typeof METRICS;
 
 export default function Results() {
   const r = useLoaderData<typeof loader>();
+  return r.kind === "upsell" ? <UpsellResults r={r} /> : <OfferResults r={r} />;
+}
+
+function OfferResults({ r }: { r: Report }) {
   const nav = useNavigation();
   const { revalidate } = useRevalidator();
   const ready = r.data.spendReady;
