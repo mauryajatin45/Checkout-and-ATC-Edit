@@ -168,6 +168,8 @@ body { margin: 0; background: var(--bg); color: var(--ink); }
   .zr-filters .zr-seg a { flex: 1; justify-content: center; padding: 7px 6px; }
   .zr-scroll { margin: 10px -16px -6px; padding: 0 16px 6px; }
   .zr th, .zr td { padding-left: 14px; }
+  .zr-keep thead th { white-space: normal; }
+  .zr-keep td { white-space: normal; }
   .zr-seg.metrics { overflow-x: auto; max-width: 100%; }
   .zr-seg.metrics button { padding: 7px 10px; }
   /* The difference and the campaign's spend move under the value they belong to */

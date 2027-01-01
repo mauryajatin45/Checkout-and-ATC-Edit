@@ -77,6 +77,102 @@ function Tile({ title, offers, color, value, better, challenger, control, note }
   );
 }
 
+const ORDINAL = ["", "1st", "2nd", "3rd"];
+
+/** Who still subscribes and who paid their renewals. Always the whole test: the date filter doesn't apply. */
+function RetentionCard({ r, color }: { r: Report; color: (k: string) => string }) {
+  const name = (k: string) => r.offers.find((o) => o.key === k)!.name;
+  const t = r.retention.find((x) => x.key === r.challenger)!;
+  const c = r.retention.find((x) => x.key === r.control)!;
+  const days = Math.max(...r.retention.map((x) => x.curve.length));
+  const points = Array.from({ length: days }, (_, d) => ({ day: String(d), partial: false, values: Object.fromEntries(r.retention.map((x) => [x.key, x.curve[d] ?? null])) }));
+  const share = (a: number, b: number) => (b ? a / b : null);
+  type Kept = typeof t;
+  const rows: Array<{ label: string; hint?: string; get: (x: Kept) => string; raw?: (x: Kept) => number | null }> = [
+    { label: "Subscribers", get: (x) => count(x.subscribers) },
+    { label: "Still subscribed today", get: (x) => (x.subscribers ? pct(x.active / x.subscribers, 1) : "–"), raw: (x) => share(x.active, x.subscribers) },
+    ...t.cycles.map((_, i) => ({
+      label: `Paid the ${ORDINAL[i + 1]} renewal`,
+      hint: i ? undefined : "Out of everyone whose renewal is due",
+      get: (x: Kept) => {
+        const k = x.cycles[i];
+        if (k.due) return `${pct(k.paid / k.due, 1)} of ${count(k.due)}`;
+        return k.early ? `${count(k.early)} paid so far` : k.readyAt ? `From ${k.readyAt}` : "–";
+      },
+      raw: (x: Kept) => share(x.cycles[i].paid, x.cycles[i].due),
+    })),
+  ];
+  return (
+    <section className="card">
+      <h2>Retention</h2>
+      <p className="muted">
+        All buyers of the test{r.filters.page === "all" ? "" : r.filters.page === "es" ? ", Spanish page" : ", English page"}. We keep tracking them after the test ends.
+      </p>
+      {days > 1 && (
+        <>
+          <div className="zr-legend" style={{ marginTop: 12 }}>
+            {r.retention.map((x) => (
+              <span key={x.key}>
+                <i style={{ background: color(x.key) }} />
+                {name(x.key)}
+              </span>
+            ))}
+            <span>Still subscribed, by days since the first order</span>
+          </div>
+          <DailyChart
+            series={r.retention.map((x) => ({ key: x.key, name: name(x.key), color: color(x.key) }))}
+            points={points}
+            format={(n) => pct(n, n === 0 || n === 1 ? 0 : 1)}
+            label="Still subscribed"
+            dayText={(d, long) => (long ? `${d} day${d === "1" ? "" : "s"} after ordering` : `Day ${d}`)}
+            by="days since the first order"
+          />
+        </>
+      )}
+      <div className="zr-scroll zr-keep">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">
+                <span className="muted">Whole test</span>
+              </th>
+              {r.retention.map((x) => (
+                <th key={x.key} scope="col">
+                  <span className="zr-key" style={{ background: color(x.key) }} />
+                  {name(x.key)}
+                </th>
+              ))}
+              <th scope="col" className="d-col">
+                Difference
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => {
+              const d = row.raw ? diffText(row.raw(t), row.raw(c), "up") : null;
+              return (
+                <tr key={row.label}>
+                  <th scope="row">
+                    {row.label}
+                    {row.hint && <small>{row.hint}</small>}
+                  </th>
+                  {r.retention.map((x) => (
+                    <td key={x.key}>
+                      {row.get(x)}
+                      {x.key === r.challenger && d && <small className={`d-sm ${d.tone}`}>{d.text}</small>}
+                    </td>
+                  ))}
+                  <td className={`d-col ${d?.tone || ""}`}>{d ? d.text : ""}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 const METRICS = {
   cpa: { label: "CPA", title: "Ad spend per order", format: money0, needsSpend: true },
   conversion: { label: "Conversion", title: "Visitors who ordered", format: (n: number) => pct(n, 1), needsSpend: false },
@@ -167,7 +263,6 @@ function OfferResults({ r }: { r: Report }) {
       title: "Renewals",
       rows: [
         { label: "Subscriptions cancelled", get: (o) => (o.subscribers ? pct(o.cancelled / o.subscribers, 1) : null), raw: (o) => share(o.cancelled, o.subscribers), better: "down" },
-        { label: "Renewed at least once", hint: "Of buyers whose first renewal is due", get: (o) => (o.renewalsDue ? `${pct(o.renewed / o.renewalsDue, 1)} of ${count(o.renewalsDue)}` : "None due yet"), raw: (o) => share(o.renewed, o.renewalsDue), better: "up" },
         { label: "Renewal profit so far", hint: "Before ads", get: (o) => money0(o.renewalProfit) },
       ],
     },
@@ -379,6 +474,8 @@ function OfferResults({ r }: { r: Report }) {
         </div>
       </section>
 
+      <RetentionCard r={r} color={color} />
+
       {ready && (
         <section className={`card${loading ? " busy" : ""}`}>
           <h2>By campaign</h2>
@@ -458,6 +555,10 @@ function OfferResults({ r }: { r: Report }) {
           <div>
             <dt>When there's a winner</dt>
             <dd>After at least {r.test.minDays} days and 100 orders on each offer, and only if there's a 95% chance the gap is real. A win on first orders is confirmed once the first renewals are in, because the two offers renew at different prices.</dd>
+          </div>
+          <div>
+            <dt>Retention</dt>
+            <dd>Every subscriber counts from the day of the first order. A renewal counts as due a week after its date, so a failed card has time to be retried; the share is out of everyone who was due, cancelled or not. Buyers who switched to the 3-month box renew every 12 weeks, so they're counted later. Cancellations are checked several times a day.</dd>
           </div>
           <div>
             <dt>Test orders</dt>

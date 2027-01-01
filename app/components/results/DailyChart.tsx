@@ -25,7 +25,7 @@ function niceStep(span: number, count: number) {
 export const dayLabel = (day: string, weekday = false) =>
   new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC", ...(weekday ? { weekday: "short" } : {}) });
 
-export function DailyChart({ series, points, format, label }: { series: Series[]; points: DayPoint[]; format: (n: number) => string; label: string }) {
+export function DailyChart({ series, points, format, label, dayText = dayLabel, by = "day" }: { series: Series[]; points: DayPoint[]; format: (n: number) => string; label: string; dayText?: (day: string, long?: boolean) => string; by?: string }) {
   const box = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(1040);
   const [hover, setHover] = useState<number | null>(null);
@@ -96,7 +96,7 @@ export function DailyChart({ series, points, format, label }: { series: Series[]
       className="zr-plot"
       tabIndex={0}
       role="group"
-      aria-label={`${label} by day. Use the left and right arrow keys to read each day.`}
+      aria-label={`${label} by ${by}. Use the left and right arrow keys to read each day.`}
       onPointerMove={(e) => move(e.clientX)}
       onPointerDown={(e) => move(e.clientX)}
       onPointerLeave={() => setHover(null)}
@@ -119,7 +119,7 @@ export function DailyChart({ series, points, format, label }: { series: Series[]
         {points.map((p, i) =>
           (last - i) % every === 0 ? (
             <text key={p.day} x={x(i)} y={H - 8} textAnchor="middle">
-              {dayLabel(p.day)}
+              {dayText(p.day)}
             </text>
           ) : null,
         )}
@@ -147,7 +147,7 @@ export function DailyChart({ series, points, format, label }: { series: Series[]
       {h !== null && (
         <div className="zr-tip num" role="status" style={flip ? { right: `${100 - (x(h) / w) * 100 + 1.5}%` } : { left: `${(x(h) / w) * 100 + 1.5}%` }}>
           <div className="d">
-            {dayLabel(points[h].day, true)}
+            {dayText(points[h].day, true)}
             {points[h].partial ? " (so far)" : ""}
           </div>
           {series.map((s) => {
