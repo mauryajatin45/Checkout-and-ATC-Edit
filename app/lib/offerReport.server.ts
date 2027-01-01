@@ -3,6 +3,7 @@ import prisma from "../db.server";
 import { type Costs, costsConfigured, getCosts, orderContribution } from "./contribution.server";
 import { parseAccountIds } from "./metaSpend.server";
 import { allocateSpend, breakEvenRate, compare, offerVerdict, perVisitor, type SpendRow, type VisitRow } from "./offerMath";
+import { visitorsSince } from "./splitCheck.server";
 import { quantile, srmPValue, twoPropP } from "./stats";
 
 /*
@@ -62,6 +63,12 @@ export async function spendPerOrder(experimentId: string): Promise<Record<string
   const r = await build(exp, { period: "all", page: "all" });
   return Object.fromEntries(r.offers.map((o) => [o.key, o.cpa]));
 }
+
+/** Each offer's share of the visitors, in % with one decimal. */
+const shares = (list: number[]) => {
+  const all = list.reduce((x, y) => x + y, 0);
+  return list.map((n) => (all ? Math.round((n / all) * 1000) / 10 : null));
+};
 
 type Exp = Prisma.ExperimentGetPayload<{ include: { variants: true } }>;
 export type OfferReport = Awaited<ReturnType<typeof build>>;
@@ -248,7 +255,9 @@ async function build(exp: Exp, filters: { period: Period; page: PageFilter }) {
   const tPer = perVisitor(basis.vals[challenger], basis.visitors(challenger));
   const cmp = compare(tPer, cPer);
   const wholeVisitors = arms.map((a) => visits.reduce((x, v) => x + (v.arm === a ? v.n : 0), 0));
-  const srm = srmPValue(wholeVisitors, arms.map((a) => weights[a] || 0));
+  // After a change of shares only the visitors who came since can show whether the new split works.
+  const checkedVisitors = exp.splitChangedAt ? await visitorsSince(exp.id, arms, exp.splitChangedAt) : wholeVisitors;
+  const srm = srmPValue(checkedVisitors, arms.map((a) => weights[a] || 0));
   const splitOk = srm === null || srm >= 0.001;
   const daysRun = started ? Math.floor((testTo - testFrom) / DAY) : 0;
   const shortDate = (ms: number) => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone }).format(new Date(ms));
@@ -359,10 +368,8 @@ async function build(exp: Exp, filters: { period: Period; page: PageFilter }) {
       spendLeftOut: r2(spend.left),
       taggedShare: allVisitors ? Math.round((tagged / allVisitors) * 100) : null,
       splitOk,
-      split: arms.map((_, i) => {
-        const all = wholeVisitors.reduce((x, y) => x + y, 0);
-        return all ? Math.round((wholeVisitors[i] / all) * 1000) / 10 : null;
-      }),
+      split: shares(wholeVisitors),
+      checkedSplit: shares(checkedVisitors),
       costsReady: costsConfigured(costsRow),
     },
   };

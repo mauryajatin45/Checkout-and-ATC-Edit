@@ -432,6 +432,8 @@ model Experiment {
   alertPercent   Int?
   alertAt        DateTime?
   alertText      String?             @db.Text
+  // Last time the groups' traffic shares changed while running: the split check only looks at visitors after it
+  splitChangedAt DateTime?
   startedAt      DateTime?
   endedAt        DateTime?
   variants       ExperimentVariant[]

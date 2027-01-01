@@ -8,6 +8,7 @@ import {
   cleanKey,
   parseAb,
   pickVariant,
+  sharesChanged,
   twoProportionP,
   type ExperimentInput,
 } from "../lib/experiments.shared";
@@ -111,7 +112,9 @@ export async function updateExperiment(shop: string, id: string, data: Experimen
   await prisma.$transaction(async (tx) => {
     // A new limit is a new warning.
     const rearm = d.alertPercent !== existing.alertPercent ? { alertAt: null, alertText: null } : {};
-    await tx.experiment.update({ where: { id }, data: { ...d, ...rearm } });
+    // New shares only reach new visitors, so the split check starts again from here.
+    const resplit = started && sharesChanged(existing.variants, rows) ? { splitChangedAt: new Date() } : {};
+    await tx.experiment.update({ where: { id }, data: { ...d, ...rearm, ...resplit } });
     await tx.experimentVariant.deleteMany({ where: { experimentId: id } });
     await tx.experimentVariant.createMany({ data: rows.map((r) => ({ ...r, experimentId: id })) });
   });

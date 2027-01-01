@@ -106,3 +106,14 @@ export function twoProportionP(x1: number, n1: number, x2: number, n2: number): 
     1 - (((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t) * Math.exp(-(z * z) / 2);
   return Math.max(0, Math.min(1, 1 - erf));
 }
+
+/** Did a group's share of the traffic change? 50/50 and 1/1 are the same split. */
+export function sharesChanged(before: Array<{ key: string; weight: number }>, after: Array<{ key: string; weight: number }>): boolean {
+  const total = (list: Array<{ weight: number }>) => list.reduce((x, v) => x + Math.max(0, v.weight), 0) || 1;
+  const b = total(before);
+  const a = total(after);
+  return after.some((v) => Math.abs(v.weight / a - (before.find((x) => x.key === v.key)?.weight ?? 0) / b) > 0.0001);
+}
+
+/** Storefront pages can serve the old shares from cache for a few minutes after a change. */
+export const SPLIT_SETTLE_MS = 5 * 60000;
