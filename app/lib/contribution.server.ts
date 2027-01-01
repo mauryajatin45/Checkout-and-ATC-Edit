@@ -1,5 +1,6 @@
 import prisma from "../db.server";
 import { parseJsonArray } from "./postPurchase.shared";
+import { visitorsSince } from "./splitCheck.server";
 import { mean, quantile, requiredN, srmPValue, twoPropP, variance, welch } from "./stats";
 
 /*
@@ -360,12 +361,14 @@ export async function contributionReport(shop: string, experimentId: string, fil
   // is offer 2, A/B's is the 3-month offer), so step-1 views per arm are page loads.
   const exposures = arms.map((a) => stepCount(a, 1, "view"));
   const srmExposure = exp.type === "post_purchase" ? srmPValue(exposures, weights) : null;
-  const srm = srmPValue(arms.map((a) => visitorsByArm[a]), weights);
+  // After a change of shares only newer visitors can show whether the split works.
+  const splitVisitors = exp.splitChangedAt ? await visitorsSince(exp.id, arms, exp.splitChangedAt) : arms.map((a) => visitorsByArm[a]);
+  const srm = srmPValue(splitVisitors, weights);
   const guardrails = [
     ...(exp.type === "post_purchase"
       ? [{ name: "Sample ratio (post-purchase page loads vs planned split)", value: `${exposures.join(" / ")} · ${fmtP(srmExposure)}`, breach: srmExposure !== null && srmExposure < 0.001, arms: null as any }]
       : []),
-    { name: "Sample ratio (visitors vs planned split)", value: `${arms.map((a) => visitorsByArm[a]).join(" / ")} · ${fmtP(srm)}`, breach: srm !== null && srm < 0.001, arms: null as any },
+    { name: "Sample ratio (visitors vs planned split)", value: `${splitVisitors.join(" / ")} · ${fmtP(srm)}`, breach: srm !== null && srm < 0.001, arms: null as any },
     ...arms
       .filter((a) => a !== control)
       .flatMap((a) => {

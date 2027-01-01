@@ -126,7 +126,7 @@ function OfferResults({ r }: { r: Report }) {
     r.test.capReached && `The test ended by itself when the test offer reached ${r.test.orderCap} orders.`,
     !ready && (r.data.accounts ? "Ad spend hasn't come in yet, so CPA is empty. It fills in by itself within the hour." : "Meta isn't connected yet, so ad spend and CPA are empty."),
     ready && r.data.spendProblem && `Meta didn't answer the last time we asked. Ad spend is from ${r.data.spendSyncedAt ? at(r.data.spendSyncedAt) : "an earlier read"}.`,
-    !r.data.splitOk && `Visitors are splitting ${r.data.split.map((x) => `${x}%`).join(" / ")} instead of ${r.test.weights.map((x) => `${x}%`).join(" / ")}.`,
+    !r.data.splitOk && `Visitors are splitting ${r.data.checkedSplit.map((x) => `${x}%`).join(" / ")} instead of ${r.test.weights.map((x) => `${x}%`).join(" / ")}.`,
     ready && r.data.taggedShare !== null && r.data.taggedShare < 60 && `Only ${r.data.taggedShare}% of visitors carry an ad campaign tag, so CPA per offer is a rough figure.`,
     !r.data.costsReady && "Product and shipping costs aren't filled in, so profit is too high.",
   ].filter(Boolean) as string[];
