@@ -186,23 +186,31 @@ export async function recordTestOrder(shop: string, payload: any, admin?: Admin)
             orderBy: { createdAt: "asc" },
           })
         : null;
-      await prisma.experimentOrder
-        .create({
-          data: {
-            shop,
-            orderId,
-            orderName: payload.name ? String(payload.name) : null,
-            customerId,
-            experimentId: exp.id,
-            variant: parent?.variant || rt.variant,
-            kind: "renewal",
-            parentOrderId: parent?.orderId || null,
-            excluded: excluded || !!parent?.excluded,
-            ...snap,
-          },
-        })
-        .then(() => n++)
-        .catch(() => null);
+      // The subscription holds one label, but a buyer can be in several tests at once (page offer + after-checkout
+      // offer). The renewal counts for every test the first order was in.
+      const firsts = parent ? await prisma.experimentOrder.findMany({ where: { shop, orderId: parent.orderId, kind: "first" } }) : [];
+      const targets = firsts.length
+        ? firsts.map((f) => ({ experimentId: f.experimentId, variant: f.variant, excluded: f.excluded }))
+        : [{ experimentId: exp.id, variant: rt.variant, excluded: false }];
+      for (const t of targets) {
+        const row = await prisma.experimentOrder
+          .create({
+            data: {
+              shop,
+              orderId,
+              orderName: payload.name ? String(payload.name) : null,
+              customerId,
+              experimentId: t.experimentId,
+              variant: t.variant,
+              kind: "renewal",
+              parentOrderId: parent?.orderId || null,
+              excluded: excluded || t.excluded,
+              ...snap,
+            },
+          })
+          .catch(() => null);
+        if (row) n++;
+      }
     }
     return n;
   }

@@ -3,6 +3,7 @@ import prisma from "../db.server";
 import { type Costs, costsConfigured, getCosts, orderContribution } from "./contribution.server";
 import { parseAccountIds } from "./metaSpend.server";
 import { allocateSpend, breakEvenRate, compare, offerVerdict, perVisitor, type SpendRow, type VisitRow } from "./offerMath";
+import { retention } from "./retention";
 import { visitorsSince } from "./splitCheck.server";
 import { quantile, srmPValue, twoPropP } from "./stats";
 
@@ -117,7 +118,7 @@ async function build(exp: Exp, filters: { period: Period; page: PageFilter }) {
       FROM ExperimentOrder o
       JOIN ExperimentVisitor v ON v.experimentId = o.experimentId AND v.visitorId = o.visitorId
       WHERE o.experimentId = ${exp.id} AND o.kind = 'first'`,
-    prisma.experimentSub.findMany({ where: { experimentId: exp.id, tagStatus: "tagged" }, select: { orderId: true, cancelledAt: true } }),
+    prisma.experimentSub.findMany({ where: { experimentId: exp.id, tagStatus: "tagged" }, select: { orderId: true, cancelledAt: true, intervalDays: true } }),
     started
       ? prisma.adSpendDay.findMany({ where: { shop: exp.shop, date: { gte: dayOf(testFrom), lte: dayOf(testTo) } } })
       : Promise.resolve([]),
@@ -275,6 +276,21 @@ async function build(exp: Exp, filters: { period: Period; page: PageFilter }) {
   const tBuyers = basis.vals[challenger].length;
   const need = breakEvenRate(cPer.mean, tBuyers ? basis.vals[challenger].reduce((x, y) => x + y, 0) / tBuyers : 0);
 
+  // Retention: every buyer of the test, whatever the period. Renewals and cancellations keep coming in after it ended.
+  const kept = arms.map((a) => ({
+    key: a,
+    ...retention(
+      allFirsts
+        .filter((o) => o.variant === a)
+        .map((o) => ({
+          orderedAt: o.createdAt.getTime(),
+          subs: (subsOf.get(o.orderId) || []).map((s) => ({ cancelledAt: s.cancelledAt?.getTime() ?? null, intervalDays: s.intervalDays })),
+          renewals: kids(o, "renewal").filter((x) => !x.cancelled && x.netRevenue > 0).map((x) => x.createdAt.getTime()),
+        })),
+      now,
+    ),
+  }));
+
   // Day by day.
   const days: string[] = [];
   if (started) for (let t = dayStart(dayOf(from)); t < Math.max(to, from + 1); t += DAY) days.push(dayOf(t + DAY / 2));
@@ -358,6 +374,7 @@ async function build(exp: Exp, filters: { period: Period; page: PageFilter }) {
       testConversion: div(tBuyers, basis.visitors(challenger)),
     },
     offers,
+    retention: kept.map((k) => ({ ...k, cycles: k.cycles.map((x) => ({ ...x, readyAt: x.readyAt === null ? null : shortDate(x.readyAt) })) })),
     daily,
     campaigns,
     data: {
